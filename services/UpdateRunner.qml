@@ -10,15 +10,22 @@ Singleton {
     property bool secretInput
     property string output
     property int result: -1
+    property string activeUnit
 
     function start(items: var): void {
         if (running) return;
         output = "";
         result = -1;
         secretInput = false;
-        worker.command = ["systemd-run", "--user", "--collect", "--wait", "--pipe", "--unit=atomshell-updates",
+        activeUnit = "atomshell-updates-" + Date.now();
+        worker.command = ["systemd-run", "--user", "--collect", "--wait", "--pipe", "--unit=" + activeUnit,
             "python3", Qt.resolvedUrl("../utils/update_session.py").toString().replace("file://", ""), "run", JSON.stringify(items)];
         worker.running = true;
+    }
+
+    function stop(): void {
+        if (!running || !activeUnit) return;
+        Quickshell.execDetached(["systemctl", "--user", "stop", activeUnit]);
     }
 
     function respond(text: string): void {
@@ -46,6 +53,7 @@ Singleton {
         onExited: code => {
             if (root.result < 0) root.result = code;
             root.secretInput = false;
+            root.activeUnit = "";
         }
     }
 }

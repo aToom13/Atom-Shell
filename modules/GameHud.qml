@@ -25,7 +25,7 @@ Scope {
     readonly property var output: Quickshell.screens.find(s => s.name === target?.monitor?.name) ?? null
     readonly property bool gameFocused: !!target && !!output && !GameProfiles.captureSuspended
     readonly property bool active: gameFocused && (prefs.hudEnabled ?? true)
-        && ((prefs.hudFps ?? true) || prefs.hudCpu || prefs.hudRam || prefs.hudTemperature)
+        && ((prefs.hudFps ?? true) || prefs.hudCpu || prefs.hudGpu || prefs.hudRam || prefs.hudTemperature || prefs.hudGpuTemperature)
     property var sample: null
     property string error
     readonly property string fpsText: root.sample?.fps != null ? "FPS " + Math.round(root.sample.fps)
@@ -38,6 +38,7 @@ Scope {
     onTargetChanged: { sample = null; error = ""; }
 
     ServiceRef { service: root.active && (root.prefs.hudCpu || root.prefs.hudTemperature) ? Cpu : null }
+    ServiceRef { service: root.active && (root.prefs.hudGpu || root.prefs.hudGpuTemperature) ? Gpu : null }
     ServiceRef { service: root.active && root.prefs.hudRam ? Memory : null }
 
     Process {
@@ -106,8 +107,10 @@ Scope {
                     text: root.frameGenerationText
                 }
                 Reading { visible: !!root.prefs.hudCpu; text: qsTr("CPU  %1%").arg(Math.round(Cpu.percentage * 100)) }
+                Reading { visible: !!root.prefs.hudGpu && Gpu.type !== Gpu.None; text: qsTr("GPU  %1%").arg(Math.round(Gpu.percentage * 100)) }
                 Reading { visible: !!root.prefs.hudRam; text: qsTr("RAM  %1% · %2 GB").arg(Math.round(Memory.percentage * 100)).arg((Memory.used / 1048576).toFixed(1)) }
                 Reading { visible: !!root.prefs.hudTemperature; text: Cpu.temperature > 0 ? qsTr("CPU  %1 °C").arg(Math.round(Cpu.temperature)) : qsTr("CPU  — °C") }
+                Reading { visible: !!root.prefs.hudGpuTemperature && Gpu.type !== Gpu.None; text: Gpu.temperature > 0 ? qsTr("GPU  %1 °C").arg(Math.round(Gpu.temperature)) : qsTr("GPU  — °C") }
             }
         }
     }

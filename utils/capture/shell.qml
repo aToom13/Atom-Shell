@@ -9,7 +9,19 @@ ShellRoot {
     readonly property string address: String(Quickshell.env("CAELESTIA_CAPTURE_ADDRESS")).replace(/^0x/, "")
     readonly property var target: Hyprland.toplevels.values.find(t => t.address === address) ?? null
     readonly property var output: Quickshell.screens.find(s => s.name === target?.monitor?.name) ?? null
-    readonly property bool active: !!target?.activated && !suspended && !!output
+    readonly property bool workspaceVisible: {
+        if (!target || !targetData)
+            return false;
+        const mon = target.monitor;
+        if (!mon)
+            return false;
+        const monSpecial = mon.lastIpcObject?.specialWorkspace?.name ?? "";
+        const wsId = targetData.workspace?.id ?? 0;
+        if (wsId < 0)
+            return monSpecial.length > 0 && monSpecial === (targetData.workspace?.name ?? "");
+        return monSpecial.length === 0 && (mon.activeWorkspace?.id === wsId || !!targetData.pinned);
+    }
+    readonly property bool active: !!target?.activated && !suspended && !!output && workspaceVisible
     property bool found: false
     property bool suspended: false
     property string error
@@ -60,7 +72,7 @@ ShellRoot {
         target: Hyprland
         function onRawEvent(event: HyprlandEvent): void {
             const name = event.name;
-            const changesLayout = ["movewindow", "openwindow", "closewindow", "changefloatingmode", "fullscreen"]
+            const changesLayout = ["movewindow", "openwindow", "closewindow", "changefloatingmode", "fullscreen", "workspace", "activespecial", "focusedmon"]
                 .some(prefix => name.startsWith(prefix));
             if (changesLayout)
                 Hyprland.refreshToplevels();

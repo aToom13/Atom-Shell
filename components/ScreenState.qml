@@ -13,6 +13,6 @@ PersistentProperties {
     property bool sidebar
 
     // Dashboard state
-    property int dashboardTab
+    property int dashboardTab: 0
     property date dashboardDate: new Date()
 }

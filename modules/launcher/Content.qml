@@ -1,11 +1,14 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
+import Quickshell.Io
 import Caelestia
 import Caelestia.Config
 import qs.components
 import qs.components.controls
 import qs.services
+import qs.utils
 import qs.modules.launcher.services
 
 Item {
@@ -17,9 +20,62 @@ Item {
 
     readonly property int padding: Tokens.padding.large
     readonly property int rounding: Tokens.rounding.extraLarge
+    property string openError
 
     implicitWidth: listWrapper.width + padding * 2
-    implicitHeight: search.height + listWrapper.height + padding + search.anchors.bottomMargin
+    implicitHeight: search.height + openStatus.height + listWrapper.height + padding + search.anchors.bottomMargin
+
+    function openTarget(input: string): bool {
+        if (/[\r\n\x00]/.test(input))
+            return false;
+
+        let path = input;
+        if (input.startsWith("file:///")) {
+            try {
+                path = decodeURIComponent(input.slice(7));
+            } catch (error) {
+                return false;
+            }
+        } else if (input.startsWith("~/")) {
+            path = Paths.home + input.slice(1);
+        }
+        if (!path.startsWith("/") || path.includes("\x00"))
+            return false;
+
+        if (!opener.running) {
+            search.text = input;
+            openError = "";
+            opener.imagePaste = false;
+            opener.submittedText = input;
+            opener.exec(["sh", "-c", 'test -e "$1" || exit 3; exec gio open -- "$1"', "launcher-open", path]);
+        }
+        return true;
+    }
+
+    LinkActions {
+        id: links
+
+        input: search.text
+        onDone: root.screenState.launcher = false
+    }
+
+    Process {
+        id: opener
+
+        property string submittedText
+        property bool imagePaste
+
+        onExited: (code, status) => {
+            if (!root.screenState.launcher || search.text !== submittedText)
+                return;
+            if (status === 0 && code === 0) {
+                root.screenState.launcher = false;
+            } else if (!imagePaste || status !== 0 || code !== 2) {
+                root.openError = imagePaste ? "Could not open clipboard image"
+                    : code === 3 ? "File or folder not found" : "Could not open the file or folder";
+            }
+        }
+    }
 
     Item {
         id: listWrapper
@@ -28,7 +84,7 @@ Item {
         implicitHeight: list.height + root.padding
 
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: search.top
+        anchors.bottom: openStatus.top
         anchors.bottomMargin: root.padding
 
         ContentList {
@@ -37,11 +93,26 @@ Item {
             content: root
             screenState: root.screenState
             panels: root.panels
-            maxHeight: root.maxHeight - search.implicitHeight - root.padding * 3
+            maxHeight: root.maxHeight - search.implicitHeight - openStatus.height - root.padding * 3
             search: search
+            linkActions: links
             padding: root.padding
             rounding: root.rounding
         }
+    }
+
+    StyledText {
+        id: openStatus
+
+        anchors.left: search.left
+        anchors.right: search.right
+        anchors.bottom: search.top
+        height: root.openError ? contentHeight + Tokens.spacing.small : 0
+        visible: root.openError !== ""
+        text: root.openError ? I18n.t(root.openError) : ""
+        color: Colours.palette.m3error
+        font: Tokens.font.body.small
+        Accessible.role: Accessible.StaticText
     }
 
     SearchBar {
@@ -60,7 +131,16 @@ Item {
 
         placeholderText: qsTr("Type \"%1\" for commands").arg(GlobalConfig.launcher.actionPrefix)
 
+        onTextChanged: root.openError = ""
+
         onAccepted: {
+            if (links.url) {
+                links.activate(list.currentList?.currentItem?.modelData);
+                return;
+            }
+            if (root.openTarget(text))
+                return;
+
             const currentItem = list.currentList?.currentItem;
             if (currentItem) {
                 if (list.showWallpapers) {
@@ -87,9 +167,39 @@ Item {
         Keys.onUpPressed: list.currentList?.decrementCurrentIndex()
         Keys.onDownPressed: list.currentList?.incrementCurrentIndex()
 
-        Keys.onEscapePressed: root.screenState.launcher = false
+        Keys.onEscapePressed: {
+            if (links.mode)
+                links.mode = "";
+            else
+                root.screenState.launcher = false;
+        }
 
         Keys.onPressed: event => {
+            if (event.matches(StandardKey.Paste)) {
+                if (event.isAutoRepeat) {
+                    event.accepted = true;
+                    return;
+                }
+                const input = Quickshell.clipboardText;
+                const url = links.urlFor(input);
+                if (url) {
+                    links.mode = "";
+                    search.text = url;
+                    if (list.currentList)
+                        list.currentList.currentIndex = 0;
+                    event.accepted = true;
+                } else if (root.openTarget(input)) {
+                    event.accepted = true;
+                } else if (!input && !opener.running) {
+                    root.openError = "";
+                    opener.imagePaste = true;
+                    opener.submittedText = search.text;
+                    opener.exec(["python3", `${Quickshell.shellDir}/utils/open_clipboard_image.py`]);
+                    event.accepted = true;
+                }
+                return;
+            }
+
             if (!GlobalConfig.launcher.vimKeybinds)
                 return;
 

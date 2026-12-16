@@ -79,6 +79,8 @@ Singleton {
             return;
         lastError = "";
         inhibitorError = "";
+        if (!value && GameProfiles.captureRunning)
+            GameProfiles.stopCapture();
         if (value && settings.inhibitSleep)
             startInhibitor(true);
         else

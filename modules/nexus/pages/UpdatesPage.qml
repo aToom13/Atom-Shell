@@ -155,7 +155,7 @@ PageBase {
         command: ["paru", "-Qua"]
         stdout: StdioCollector { onStreamFinished: root.replaceSource("aur", root.parseArch(text, "aur")) }
         stderr: StdioCollector { id: aurError }
-        onExited: code => { if (code !== 0) root.checkFailed("AUR", aurError.text); root.finishOne(); }
+        onExited: code => { if (code !== 0 && !(code === 1 && !aurError.text.trim())) root.checkFailed("AUR", aurError.text); root.finishOne(); }
     }
 
     property Process flatpakProcess: Process {
@@ -181,7 +181,16 @@ PageBase {
 
     property Connections runnerConnection: Connections {
         target: UpdateRunner
-        function onRunningChanged(): void { if (!UpdateRunner.running) root.refresh(); }
+        function onRunningChanged(): void {
+            if (UpdateRunner.running && root.flickable)
+                root.flickable.contentY = 0;
+            else if (!UpdateRunner.running)
+                root.refresh();
+        }
+        function onSecretInputChanged(): void {
+            if (UpdateRunner.secretInput && root.updating)
+                response.forceActiveFocus();
+        }
     }
 
     ColumnLayout {
@@ -214,10 +223,58 @@ PageBase {
                     StyledText { text: qsTr("%1 selected • Last checked: %2").arg(root.selectedUpdates.length).arg(root.lastChecked); color: Colours.palette.m3outline; font: Tokens.font.body.small }
                 }
                 IconButton { icon: "refresh"; type: IconButton.Text; disabled: root.checking || root.updating; onClicked: root.refresh() }
+                IconTextButton {
+                    icon: root.updating ? "stop" : "system_update_alt"
+                    text: root.updating ? qsTr("Stop") : qsTr("Update selected (%1)").arg(root.selectedUpdates.length)
+                    type: root.updating ? IconTextButton.Tonal : ButtonBase.Filled
+                    disabled: !root.updating && (root.selectedUpdates.length === 0 || root.checking)
+                    onClicked: root.updating ? UpdateRunner.stop() : root.updateSelected()
+                }
             }
         }
 
         StyledText { Layout.fillWidth: true; visible: root.checkError !== ""; text: root.checkError; color: Colours.palette.m3error; font: Tokens.font.body.small; wrapMode: Text.WordWrap }
+
+        SectionHeader {
+            Layout.topMargin: Tokens.spacing.medium
+            visible: root.updating || UpdateRunner.output !== ""
+            text: root.updating ? qsTr("Updating…") : UpdateRunner.result === 0 ? qsTr("Updates completed") : qsTr("Update stopped (code %1)").arg(UpdateRunner.result)
+        }
+        ScrollView {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 260
+            visible: root.updating || UpdateRunner.output !== ""
+            clip: true
+            TextArea {
+                id: transactionOutput
+                text: UpdateRunner.output
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextEdit.WrapAnywhere
+                color: Colours.palette.m3onSurface
+                font.family: "monospace"
+                font.pointSize: Tokens.font.label.small.pointSize
+                background: Rectangle { color: Colours.palette.m3surfaceContainerHigh; radius: Tokens.rounding.small }
+                Accessible.name: qsTr("Package transaction output")
+                onTextChanged: cursorPosition = length
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: root.updating
+            StyledTextField {
+                id: response
+                Layout.fillWidth: true
+                echoMode: UpdateRunner.secretInput ? TextInput.Password : TextInput.Normal
+                placeholderText: UpdateRunner.secretInput ? qsTr("Password") : qsTr("Answer the package manager prompt")
+                onAccepted: { UpdateRunner.respond(text); clear(); }
+            }
+            IconTextButton {
+                text: qsTr("Send")
+                icon: "send"
+                onClicked: { UpdateRunner.respond(response.text); response.clear(); }
+            }
+        }
 
         StyledTextField {
             Layout.fillWidth: true
@@ -309,16 +366,6 @@ PageBase {
             font: Tokens.font.body.medium
         }
 
-        IconTextButton {
-            Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: Tokens.spacing.large
-            icon: "system_update_alt"
-            text: qsTr("Update selected (%1)").arg(root.selectedUpdates.length)
-            type: ButtonBase.Filled
-            disabled: root.selectedUpdates.length === 0 || root.updating || root.checking
-            onClicked: root.updateSelected()
-        }
-
         StyledText {
             Layout.fillWidth: true
             Layout.topMargin: Tokens.spacing.medium
@@ -327,43 +374,6 @@ PageBase {
             horizontalAlignment: Text.AlignHCenter
             color: Colours.palette.m3outline
             font: Tokens.font.body.small
-        }
-
-        SectionHeader { visible: root.updating || UpdateRunner.output !== ""; text: root.updating ? qsTr("Updating…") : UpdateRunner.result === 0 ? qsTr("Updates completed") : qsTr("Update stopped (code %1)").arg(UpdateRunner.result) }
-        ScrollView {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 300
-            visible: root.updating || UpdateRunner.output !== ""
-            clip: true
-            TextArea {
-                id: transactionOutput
-                text: UpdateRunner.output
-                readOnly: true
-                selectByMouse: true
-                wrapMode: TextEdit.WrapAnywhere
-                color: Colours.palette.m3onSurface
-                font.family: "monospace"
-                font.pointSize: Tokens.font.label.small.pointSize
-                background: Rectangle { color: Colours.palette.m3surfaceContainerHigh; radius: Tokens.rounding.small }
-                Accessible.name: qsTr("Package transaction output")
-                onTextChanged: cursorPosition = length
-            }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            visible: root.updating
-            StyledTextField {
-                id: response
-                Layout.fillWidth: true
-                echoMode: UpdateRunner.secretInput ? TextInput.Password : TextInput.Normal
-                placeholderText: UpdateRunner.secretInput ? qsTr("Password") : qsTr("Answer the package manager prompt")
-                onAccepted: { UpdateRunner.respond(text); clear(); }
-            }
-            IconTextButton {
-                text: qsTr("Send")
-                icon: "send"
-                onClicked: { UpdateRunner.respond(response.text); response.clear(); }
-            }
         }
     }
 

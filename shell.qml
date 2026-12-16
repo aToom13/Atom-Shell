@@ -69,6 +69,7 @@ ShellRoot {
         hibernation: root.hibernation
     }
     AreaPicker {}
+    ClipboardPanel { locked: lock.lock.locked }
     Lock {
         id: lock
     }

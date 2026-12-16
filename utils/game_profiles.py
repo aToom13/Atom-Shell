@@ -19,7 +19,8 @@ RENDER_DEFAULTS = dict(scaler="off", resolution="1280x720", output="auto", sharp
                        fps=0, unfocusedFps=15, fullscreen=True, borderless=True,
                        frameGeneration=1, frameGenerationSource="auto", frameGenerationMinFps=25,
                        frameGenerationLatency="normal", flowScale=0.5, performanceMode=True,
-                       hudEnabled=True, hudFps=True, hudCpu=False, hudRam=False, hudTemperature=False,
+                       hudEnabled=True, hudFps=True, hudCpu=False, hudGpu=False, hudRam=False,
+                       hudTemperature=False, hudGpuTemperature=False,
                        hudPosition="top-right", hudFontSize=16, hudMargin=16)
 RESOLUTIONS = {"640x360", "960x540", "1280x720", "1600x900", "1920x1080", "2560x1440", "3840x2160"}
 
@@ -155,7 +156,7 @@ def rendering(data):
             raise ValueError(f"Invalid {key}")
     if type(result["flowScale"]) not in (int, float) or not 0.25 <= result["flowScale"] <= 1:
         raise ValueError("Invalid motion estimation scale")
-    if any(type(result[key]) is not bool for key in ("fullscreen", "borderless", "performanceMode", "hudEnabled", "hudFps", "hudCpu", "hudRam", "hudTemperature")):
+    if any(type(result[key]) is not bool for key in ("fullscreen", "borderless", "performanceMode", "hudEnabled", "hudFps", "hudCpu", "hudGpu", "hudRam", "hudTemperature", "hudGpuTemperature")):
         raise ValueError("Invalid rendering switch")
     return result
 

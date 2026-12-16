@@ -91,7 +91,12 @@ Singleton {
             rule = "keyword layerrule %1 %2, match:namespace caelestia-drawers";
             trEnabled = transparency.enabled && !GameMode.disableBlur ? 1 : 0;
         }
-        Hypr.extras.batchMessage([rule.arg("blur").arg(trEnabled), rule.arg("ignore_alpha").arg(Math.max(0, transparency.base - 0.03))]);
+        const messages = [rule.arg("blur").arg(trEnabled), rule.arg("ignore_alpha").arg(Math.max(0, transparency.base - 0.03))];
+        if (Hypr.usingLua) {
+            const opacity = transparency.enabled && !GameMode.opaqueWindows ? transparency.base : 1;
+            messages.push(`eval (function() if _G.caelestiaDolphinRule then pcall(function() _G.caelestiaDolphinRule:set_enabled(false) end) end _G.caelestiaDolphinRule = hl.window_rule({ name = "caelestia-dolphin", match = { class = "org.kde.dolphin|org.freedesktop.impl.portal.desktop.kde" }, opacity = "${opacity} override", no_blur = ${!trEnabled} }) end)()`);
+        }
+        Hypr.extras.batchMessage(messages);
     }
 
     function requestReloadHyprRules(): void {
@@ -116,6 +121,7 @@ Singleton {
     Connections {
         target: GameMode
         function onDisableBlurChanged(): void { root.requestReloadHyprRules(); }
+        function onOpaqueWindowsChanged(): void { root.requestReloadHyprRules(); }
     }
 
     FileView {

@@ -188,8 +188,10 @@ StyledRect {
                         spacing: Tokens.spacing.small
                         HudSwitch { label: qsTr("Gerçek oyun FPS’si"); setting: "hudFps"; defaultValue: true }
                         HudSwitch { label: qsTr("CPU kullanımı"); setting: "hudCpu" }
+                        HudSwitch { label: qsTr("GPU kullanımı"); setting: "hudGpu" }
                         HudSwitch { label: qsTr("RAM kullanımı"); setting: "hudRam" }
                         HudSwitch { label: qsTr("CPU sıcaklığı"); setting: "hudTemperature" }
+                        HudSwitch { label: qsTr("GPU sıcaklığı"); setting: "hudGpuTemperature" }
                         Picker {
                             label: qsTr("Gösterge konumu")
                             enabled: root.editable
