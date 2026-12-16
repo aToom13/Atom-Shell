@@ -9,6 +9,7 @@
 namespace caelestia::config {
 
 // Forward declare token types from advancedconfig.hpp
+class FontTokens;
 class RoundingTokens;
 class SpacingTokens;
 class PaddingTokens;
@@ -192,6 +193,7 @@ class AppearanceFont : public ConfigObject {
     CONFIG_PROPERTY(QString, workspaces, QStringLiteral("Rubik"))
 
 public:
+    FontTokens* fontTokens();
     explicit AppearanceFont(QObject* parent = nullptr)
         : ConfigObject(parent)
         , m_headline(new FontStyleConfig(this))
@@ -236,6 +238,8 @@ public:
         m_icon->medium()->setDefaults(static_cast<int>(24 / 1.33), QFont::Normal);
         m_icon->small()->setDefaults(static_cast<int>(20 / 1.33), QFont::Normal);
     }
+private:
+    FontTokens* m_fontTokens = nullptr;
 };
 
 class AnimDurations : public ConfigObject {

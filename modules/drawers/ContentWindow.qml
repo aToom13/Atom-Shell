@@ -19,7 +19,7 @@ StyledWindow {
     readonly property alias bar: bar
     readonly property alias interactionWrapper: interactions
 
-    readonly property ScreenState screenState: ShellState.forScreen(screen)
+    required property ScreenState screenState
 
     readonly property HyprlandMonitor monitor: Hypr.monitorFor(screen)
     readonly property bool hasSpecialWorkspace: (monitor?.lastIpcObject.specialWorkspace?.name.length ?? 0) > 0
@@ -69,9 +69,9 @@ StyledWindow {
     name: "drawers"
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: (fsTransitionProg > 0 && contentItem.Config.general.showOverFullscreen) || (hasSpecialWorkspace && hasFullscreenOnNormalWs) ? WlrLayer.Overlay : WlrLayer.Top
-    WlrLayershell.keyboardFocus: screenState.launcher || screenState.session || panels.osd.expanded ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: screenState.launcher || screenState.session || panels.osd.expanded || (screenState.utilities && panels.utilities.props.gameModeExpanded) || (screenState.dashboard && panels.dashboard.workSelected) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
-    mask: hasFullscreen ? emptyRegion : regions
+    mask: hasFullscreen && !screenState.utilities ? emptyRegion : regions
 
     anchors.top: true
     anchors.bottom: true
@@ -114,6 +114,8 @@ StyledWindow {
         id: focusGrab
 
         active: {
+            if (root.screenState.dashboard && panels.dashboard.workSelected)
+                return true;
             if (panels.osd.expanded)
                 return true;
             const s = root.screenState;
@@ -123,6 +125,8 @@ StyledWindow {
             if (!conf.dashboard.showOnHover && s.dashboard && conf.dashboard.enabled)
                 return true;
             if (panels.popouts.currentName.startsWith("traymenu") && (panels.popouts.current as StackView)?.depth > 1)
+                return true;
+            if (s.utilities && panels.utilities.props.gameModeExpanded)
                 return true;
             return false;
         }
@@ -134,6 +138,10 @@ StyledWindow {
             root.screenState.session = false;
             root.screenState.sidebar = false;
             root.screenState.dashboard = false;
+            if (root.screenState.utilities && panels.utilities.props.gameModeExpanded) {
+                root.screenState.utilities = false;
+                panels.utilities.props.gameModeExpanded = false;
+            }
             panels.popouts.hasCurrent = false;
             bar.closeTray();
         }

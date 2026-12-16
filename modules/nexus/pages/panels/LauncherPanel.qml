@@ -22,7 +22,7 @@ PageBase {
     function commandToText(command: var): string {
         if (!Array.isArray(command))
             return String(command ?? "");
-        return command[0] === "sh" && command[1] === "-c" ? (command[2] ?? "") : command.join(" ");
+        return command.length === 3 && command[0] === "sh" && command[1] === "-c" ? command[2] : command.map(arg => "'" + arg.replace(/'/g, "'\\''") + "'").join(" ");
     }
 
     function cloneAction(action: var): var {

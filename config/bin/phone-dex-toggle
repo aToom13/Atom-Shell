@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Toggle the scrcpy DeX desktop on the special:dex workspace.
+set -uo pipefail
+
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+state_dir="${XDG_RUNTIME_DIR:-/tmp}/teleapp"
+mkdir -p "$state_dir"
+
+exec 9>"$state_dir/dex-toggle.lock"
+flock -n 9 || exit 0
+
+title="DeX"
+
+window_addr() {
+    hyprctl clients -j 2>/dev/null |
+        jq -r --arg t "$title" '.[] | select(.title == $t) | .address' 2>/dev/null |
+        head -n 1
+}
+
+special_visible() {
+    hyprctl monitors 2>/dev/null |
+        grep -qE '^[[:space:]]*special workspace: -[0-9]+ \(special:dex\)'
+}
+
+toggle_special() {
+    hyprctl eval 'hl.dispatch(hl.dsp.workspace.toggle_special("dex"))' >/dev/null 2>&1
+}
+
+addr="$(window_addr)"
+
+if [[ -n "$addr" ]]; then
+    toggle_special
+    exit 0
+fi
+
+out="$state_dir/dex-toggle.out"
+if ! phone-control dex start --route auto --audio pc >"$out" 2>&1; then
+    notify-send -a "Telefon" "DeX açılamadı" "$(tail -n 3 "$out" 2>/dev/null)"
+    exit 1
+fi
+
+for _ in $(seq 1 50); do
+    addr="$(window_addr)"
+    [[ -n "$addr" ]] && break
+    sleep 0.1
+done
+
+if [[ -z "$addr" ]]; then
+    notify-send -a "Telefon" "DeX açılamadı" "scrcpy penceresi oluşmadı. Log: ~/.local/state/teleapp/dex.log"
+    exit 1
+fi
+
+if ! special_visible; then
+    toggle_special
+fi

@@ -262,7 +262,7 @@ PageBase {
         ToggleRow {
             id: terminalOption
             first: true
-            text: qsTr("Run in terminal (Kitty)")
+            text: I18n.t("Run in default terminal")
             subtext: qsTr("Show a terminal window for interactive commands")
         }
         ToggleRow {

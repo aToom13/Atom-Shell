@@ -3,12 +3,12 @@
 ═══════════════════════════════════════════
 
 📱 UYGULAMALAR
-  SUPER + W          → Tarayıcı (Zen Browser)
-  SUPER + T          → Terminal (kitty)
+  SUPER + W          → Varsayılan web tarayıcı
+  SUPER + T          → Varsayılan terminal
   SUPER + C          → Editör (Antigravity IDE)
-  SUPER + E          → Dosya yöneticisi (Thunar)
+  SUPER + E          → Varsayılan dosya yöneticisi
   SUPER + SUPER_L    → Uygulama başlatıcı (Launcher)
-  CTRL + ALT + V     → Ses ayarları (pavucontrol)
+  CTRL + ALT + V     → Varsayılan ses ayarları uygulaması
 
   THINKPAD SİMGELİ TUŞLAR
   F7 (monitör)       → Bağlı ekranların ayarları
@@ -28,7 +28,8 @@
   SUPER + P          → Pencereyi sabitle (pin)
   SUPER + ALT + P    → Picture-in-Picture
   SUPER + Z          → Pencereyi sürükle
-  SUPER + X          → Pencereyi boyutlandır
+  SUPER + SHIFT + Z  → Pencereyi boyutlandır
+  SUPER + X          → DeX masaüstünü aç/gizle/göster
   SUPER + yön tuşları → Odağı yöne taşı
   SUPER + SHIFT + yön → Pencereyi yöne taşı
   SUPER + ALT + oklar → Genişliği / yüksekliği değiştir

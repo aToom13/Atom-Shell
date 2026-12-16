@@ -95,6 +95,7 @@ Item {
                         subLabel: Gpu.name
                         usage: Gpu.percentage
                         temperature: Gpu.temperature
+                        temperatureLabel: Gpu.temperatureIsPackage ? "CPU/GPU" : ""
                         accent: Colours.palette.m3secondary
 
                         ServiceRef {

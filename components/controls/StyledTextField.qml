@@ -26,6 +26,8 @@ TextFieldBase {
 
     property string leadingIcon
     property string trailingIcon
+    property bool trailingIconClickable: false
+    signal trailingIconClicked
     readonly property int leadingOffset: leadingIcon ? leadingIconLoader.width + leadingIconLoader.anchors.leftMargin : 0
     readonly property int trailingOffset: trailingIcon ? trailingIconLoader.width + trailingIconLoader.anchors.rightMargin : 0
 
@@ -168,8 +170,17 @@ TextFieldBase {
 
             sourceComponent: MaterialIcon {
                 text: root.trailingIcon
-                color: Colours.palette.m3onSurfaceVariant
+                color: root.trailingIconClickable ? "transparent" : Colours.palette.m3onSurfaceVariant
                 fontStyle: Tokens.font.icon.builders.medium.scale(0.9).build()
+
+                IconButton {
+                    anchors.centerIn: parent
+                    visible: root.trailingIconClickable
+                    icon: root.trailingIcon
+                    type: IconButton.Text
+                    Accessible.name: root.trailingIcon === "close" ? qsTr("Clear") : root.trailingIcon
+                    onClicked: root.trailingIconClicked()
+                }
             }
         }
     }

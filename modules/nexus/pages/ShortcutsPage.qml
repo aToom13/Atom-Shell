@@ -161,7 +161,7 @@ PageBase {
     readonly property int resultCount: visibleGroups.reduce((count, group) => count + group.entries.length, 0)
     readonly property int totalCount: allGroups.reduce((count, group) => count + group.entries.length, 0)
 
-    readonly property list<var> groups: ShortcutSearch.catalog()
+    readonly property list<var> groups: ShortcutSearch.catalog(GlobalConfig.general.apps)
 
     title: qsTr("Keyboard shortcuts")
 
@@ -527,18 +527,21 @@ PageBase {
         }
 
         Repeater {
-            model: root.visibleGroups
+            // Keep delegates alive while typing; rebuilding every row stalls input.
+            model: root.allGroups
 
             delegate: ColumnLayout {
                 id: group
                 required property var modelData
                 required property int index
+                readonly property var filteredIndices: root.visibleGroups.find(item => item.id === modelData.id)?.indices ?? []
                 Layout.fillWidth: true
+                visible: filteredIndices.length > 0
                 spacing: Tokens.spacing.extraSmall / 2
 
                 SectionHeader {
-                    first: group.index === 0
-                    text: group.modelData.title + " (" + group.modelData.entries.length + ")"
+                    first: root.visibleGroups[0]?.id === group.modelData.id
+                    text: group.modelData.title + " (" + group.filteredIndices.length + ")"
                 }
 
                 Repeater {
@@ -551,8 +554,9 @@ PageBase {
                         readonly property var custom: modelData[3] || null
                         readonly property var bindings: modelData[4] || []
                         Layout.fillWidth: true
-                        first: index === 0
-                        last: index === group.modelData.entries.length - 1
+                        visible: group.filteredIndices.includes(index)
+                        first: group.filteredIndices[0] === index
+                        last: group.filteredIndices[group.filteredIndices.length - 1] === index
                         implicitHeight: entryLayout.implicitHeight + Tokens.padding.medium * 2
 
                         RowLayout {

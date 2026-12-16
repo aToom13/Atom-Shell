@@ -115,13 +115,14 @@ function withBindings(group, bindings) {
 }
 
 function filterGroups(groups, query, category) {
-    return groups.filter(group => !category || group.id === category).map(group => ({
-        id: group.id, title: group.title, icon: group.icon,
-        entries: group.entries.filter(entry => matches(entry, group, query))
-    })).filter(group => group.entries.length > 0);
+    return groups.filter(group => !category || group.id === category).map(group => {
+        const indices = group.entries.map((entry, index) => index).filter(index => matches(group.entries[index], group, query));
+        return { id: group.id, title: group.title, icon: group.icon, indices,
+            entries: indices.map(index => group.entries[index]) };
+    }).filter(group => group.entries.length > 0);
 }
 
-function catalog() {
+function catalog(apps) {
     return [
         {
             id: "basics", keywords: "temel baslangic kilavuz rehber",
@@ -135,10 +136,10 @@ function catalog() {
             id: "apps", keywords: "uygulama kabuk shell apps",
             title: qsTr("Applications & shell"), icon: "apps", entries: [
                 ["Super", qsTr("Application launcher"), ["launcher", "başlatıcı", "baslatici", "uygulama", "arama", "menu", "menü"]],
-                ["Super + W", qsTr("Web browser"), ["Zen", "tarayici"]],
-                ["Super + T", qsTr("Terminal"), ["Kitty", "ucbirim"]],
+                ["Super + W", qsTr("Web browser"), ["tarayici"]],
+                ["Super + T", qsTr("Terminal"), [...(apps?.terminal || []), "ucbirim"]],
                 ["Super + C", qsTr("Code editor"), ["Antigravity", "IDE", "kod", "editor"]],
-                ["Super + E", qsTr("File manager"), ["Thunar", "dosya yoneticisi"]],
+                ["Super + E", qsTr("File manager"), [...(apps?.explorer || []), "dosya yoneticisi"]],
                 ["Ctrl + Alt + V", qsTr("Advanced audio settings"), ["ses ayarlari mikser pavucontrol"]],
                 ["Super + N", qsTr("Notification sidebar"), ["bildirim yan kenar paneli"]],
                 ["Ctrl + Alt + C", qsTr("Clear notifications"), ["bildirim temizle sil"]],

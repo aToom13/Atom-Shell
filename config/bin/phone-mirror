@@ -1,5 +1,65 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-target=$(command -v phone-control >/dev/null && phone-control target || "${HOME}/.local/bin/phone-control" target)
-exec /usr/bin/scrcpy --serial "$target" --window-title "Telefon" --stay-awake "$@"
+route=auto
+if [[ ${1:-} == --route ]]; then
+    route=${2:?Bağlantı türü belirtilmedi}
+    shift 2
+fi
+reconnect=false
+if [[ ${1:-} == --reconnect ]]; then
+    reconnect=true
+    shift
+fi
+control="${ATOM_BIN_DIR:-$HOME/.local/bin}/phone-control"
+scrcpy=$(command -v scrcpy)
+target=$("$control" target --route "$route")
+
+prepare_stream() {
+    local has_audio=true arg
+    stream_route=usb
+    extra_args=()
+    if [[ "$target" != *:* ]]; then
+        return
+    fi
+    for arg in "$@"; do
+        [[ "$arg" == "--no-audio" ]] && has_audio=false
+    done
+    if [[ "$target" =~ ^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\. ]]; then
+        stream_route=tailscale
+        extra_args+=(--force-adb-forward --video-bit-rate=6M)
+        if $has_audio; then extra_args+=(--audio-buffer=120); fi
+    else
+        stream_route=local
+        extra_args+=(--video-bit-rate=12M)
+        if $has_audio; then extra_args+=(--audio-buffer=60); fi
+    fi
+}
+
+prepare_stream "$@"
+if ! $reconnect; then
+    exec "$scrcpy" --serial "$target" --window-title "Telefon" --stay-awake "${extra_args[@]}" "$@"
+fi
+
+child=
+retried_start=false
+trap 'if [[ -n "$child" ]]; then kill "$child" 2>/dev/null || true; wait "$child" 2>/dev/null || true; fi; exit 0' TERM INT HUP
+while true; do
+    printf 'MIRROR_ROUTE=%s\n' "$stream_route"
+    "$scrcpy" --serial "$target" --window-title "Telefon" --stay-awake "${extra_args[@]}" "$@" &
+    child=$!
+    status=0
+    wait "$child" || status=$?
+    child=
+    # scrcpy exits with 2 after a device disconnect. Closing the window returns 0.
+    case "$status" in
+        2) retried_start=false ;;
+        1) if $retried_start; then exit "$status"; fi; retried_start=true ;;
+        *) exit "$status" ;;
+    esac
+    printf 'MIRROR_ROUTE=reconnecting\n'
+    while ! target=$("$control" target --route auto 2>/dev/null); do
+        sleep 2
+    done
+    prepare_stream "$@"
+done

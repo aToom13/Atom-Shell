@@ -16,7 +16,7 @@ Item {
     required property var hibernation
     required property ScreenState screenState
 
-    readonly property bool active: hibernation.dialogVisible
+    readonly property bool active: hibernation.dialogVisible && screenState !== null
         && (ShellState.forActive() === screenState
             || (ShellState.forActive() === null && Quickshell.screens[0] === screenState.modelData))
     readonly property bool reserve: hibernation.dialogStage === "reserve"

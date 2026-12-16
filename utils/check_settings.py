@@ -91,17 +91,15 @@ import qs.services
 import qs.modules.nexus as Nexus
 ShellRoot {
     id: root
+    settings.watchFiles: false
     property int step: 0
     property bool bottomShot: false
     property var pages: ["apps/AutostartPage.qml", "apps/DefaultAppsPage.qml", "LanguageAndRegion.qml", "UpdatesPage.qml"]
     Nexus.NexusState { id: state; screen: Quickshell.screens[0]; isWindow: true }
-    PanelWindow {
+    FloatingWindow {
         id: window
         visible: true
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-        exclusionMode: ExclusionMode.Ignore
-        mask: Region {}
+        title: "Atom Shell verification"
         implicitWidth: 1100
         implicitHeight: 1000
         color: Colours.palette.m3surface
@@ -150,6 +148,7 @@ ShellRoot {
     }
     Component.onCompleted: next()
 }'''
+    subprocess.run(["hyprctl", "eval", 'return hl.window_rule({match={title="^Atom Shell verification$"},workspace="3 silent",float=true})'], check=True, capture_output=True)
     handle, filename = tempfile.mkstemp(prefix="SettingsCheck", suffix=".qml", dir=shell)
     try:
         with os.fdopen(handle, "w") as stream:

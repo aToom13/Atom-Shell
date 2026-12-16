@@ -17,6 +17,7 @@ PageBase {
 
     property string hyprPlugins: qsTr("Loading…")
     property string hyprPmStatus: qsTr("Loading…")
+    property bool hyprPmAvailable: false
     property list<var> repositories: []
     property list<var> managedPlugins: []
     property list<var> loadedPlugins: []
@@ -39,7 +40,7 @@ PageBase {
     property string dynamicMode: "tilt"
     property real dynamicThreshold: 2
     property bool dynamicShake
-    readonly property bool runtimeReady: headersReady && cacheWritable
+    readonly property bool runtimeReady: hyprPmAvailable && headersReady && cacheWritable
     readonly property bool hasDynamicCursors: managedPlugins.some(plugin => plugin.name === "dynamic-cursors")
     readonly property list<MenuItem> dynamicModeItems: [
         MenuItem { text: qsTr("Tilt") },
@@ -128,6 +129,10 @@ PageBase {
     }
 
     function runManagement(title: string, command: list<string>): void {
+        if (!hyprPmAvailable) {
+            Toaster.toast(qsTr("Plugin operation failed"), qsTr("HyprPM is not installed"), "error");
+            return;
+        }
         if (managing || changingPlugin)
             return;
         managementTitle = title;
@@ -223,11 +228,13 @@ PageBase {
 
     property Process pmProcess: Process {
         id: pmProc
-        command: ["hyprpm", "list"]
+        command: ["sh", "-c", "if command -v hyprpm >/dev/null; then printf '__AVAILABLE__\\n'; LC_ALL=C hyprpm list; else printf 'HyprPM is not installed\\n'; fi"]
         stdout: StdioCollector {
             onStreamFinished: {
-                root.hyprPmStatus = root.clean(text) || qsTr("No managed plugins");
-                root.parseHyprPm(text);
+                root.hyprPmAvailable = text.startsWith("__AVAILABLE__\n");
+                const output = root.hyprPmAvailable ? text.slice("__AVAILABLE__\n".length) : "";
+                root.hyprPmStatus = root.hyprPmAvailable ? root.clean(output) || qsTr("No managed plugins") : qsTr("HyprPM is not installed");
+                root.parseHyprPm(output);
             }
         }
         stderr: StdioCollector {
@@ -345,14 +352,14 @@ PageBase {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 0
-                    StyledText { Layout.fillWidth: true; text: root.runtimeReady ? qsTr("Plugin runtime is ready") : qsTr("Plugin runtime needs repair"); font: Tokens.font.body.medium }
-                    StyledText { Layout.fillWidth: true; text: root.compatibilityStatus; color: Colours.palette.m3outline; font: Tokens.font.label.small; wrapMode: Text.WordWrap }
+                    StyledText { Layout.fillWidth: true; text: !root.hyprPmAvailable ? qsTr("HyprPM is not installed") : root.runtimeReady ? qsTr("Plugin runtime is ready") : qsTr("Plugin runtime needs repair"); font: Tokens.font.body.medium }
+                    StyledText { Layout.fillWidth: true; text: root.hyprPmAvailable ? root.compatibilityStatus : qsTr("Plugin management requires HyprPM for your Hyprland version"); color: Colours.palette.m3outline; font: Tokens.font.label.small; wrapMode: Text.WordWrap }
                 }
                 IconTextButton {
                     icon: root.managing ? "sync" : root.runtimeReady ? "system_update_alt" : "build"
                     text: root.managing ? qsTr("Working…") : root.runtimeReady ? qsTr("Rebuild all") : qsTr("Repair & load")
                     type: ButtonBase.Filled
-                    disabled: root.managing || root.changingPlugin
+                    disabled: !root.hyprPmAvailable || root.managing || root.changingPlugin
                     onClicked: root.openPluginUpdater()
                 }
             }
@@ -501,7 +508,7 @@ PageBase {
                     supportingText: qsTr("HyprPM plugin repository")
                     onAccepted: root.addRepository(text)
                 }
-                IconTextButton { icon: "add"; text: qsTr("Add"); type: ButtonBase.Filled; disabled: !repositoryUrl.text.trim(); onClicked: root.addRepository(repositoryUrl.text) }
+                IconTextButton { icon: "add"; text: qsTr("Add"); type: ButtonBase.Filled; disabled: !root.hyprPmAvailable || root.managing || !repositoryUrl.text.trim(); onClicked: root.addRepository(repositoryUrl.text) }
             }
         }
 
@@ -548,7 +555,7 @@ PageBase {
                 icon: "edit_note"
                 text: qsTr("Advanced settings")
                 type: ButtonBase.Filled
-                onClicked: Quickshell.execDetached(["sh", "-c", `"${Quickshell.env("EDITOR") || "codium"}" "${Paths.config}/hypr-user.lua"`])
+                onClicked: Quickshell.execDetached(["python3", Quickshell.shellPath("utils/default_apps.py"), "launch", "Text files", "--", `${Paths.config}/hypr-user.lua`])
             }
         }
 
@@ -558,7 +565,7 @@ PageBase {
             icon: "edit_note"
             text: qsTr("Edit plugin settings")
             subtext: qsTr("Open the Lua configuration used by Hyprland")
-            onClicked: Quickshell.execDetached(["sh", "-c", `"${Quickshell.env("EDITOR") || "codium"}" "${Paths.config}/hypr-user.lua"`])
+            onClicked: Quickshell.execDetached(["python3", Quickshell.shellPath("utils/default_apps.py"), "launch", "Text files", "--", `${Paths.config}/hypr-user.lua`])
         }
         NavRow {
             last: true
@@ -588,14 +595,14 @@ PageBase {
                 icon: "play_arrow"
                 text: root.runtimeReady ? qsTr("Load enabled") : qsTr("Repair & load")
                 type: IconTextButton.Tonal
-                disabled: root.changingPlugin || root.managing
+                disabled: !root.hyprPmAvailable || root.changingPlugin || root.managing
                 onClicked: root.runtimeReady ? root.loadEnabledPlugins() : root.openPluginUpdater()
             }
             IconTextButton {
                 icon: "extension"
                 text: qsTr("Update plugins")
                 type: ButtonBase.Filled
-                disabled: root.managing || root.changingPlugin
+                disabled: !root.hyprPmAvailable || root.managing || root.changingPlugin
                 onClicked: root.openPluginUpdater()
             }
         }

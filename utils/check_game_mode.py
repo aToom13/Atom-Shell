@@ -179,6 +179,7 @@ class GameModeChecks(unittest.TestCase):
         self.assertIn("min_fps = 25\n", text)
         self.assertIn("latency = normal\n", text)
         self.assertIn("preserve_images = false\n", text)
+        self.assertIn("stats = true\n", text)
         caps = dict(gamescope=True, frameGeneration=True, frameGenerationEngine="kettle")
         with patch.dict(os.environ, KETTLE_FG_MULTIPLIER="3", KETTLE_FG_MIN_FPS="0", KETTLE_FG_LATENCY="normal"):
             _, env = launch.command(profile, ["game"], caps, "1920x1080")
@@ -287,6 +288,64 @@ assert.match(String(preflight.error), /60 FPS.*60 Hz/);
         subprocess.run(["node", "-e", checks], check=True, capture_output=True, text=True)
 
 
+    def test_capture_ignores_other_window_titles_and_only_hides_for_geometry_changes(self):
+        qml = Path(__file__).resolve().parents[1].joinpath("utils/capture/shell.qml").read_text()
+        event = qml.split("function onRawEvent(event: HyprlandEvent): void {", 1)[1].split("\n        }\n    }", 1)[0]
+        geometry = qml.split("function checkGeometry(): void {", 1)[1].split("\n    }", 1)[0]
+        geometry = geometry.replace("return;", "return {lastGeometry, moving};")
+        checks = r'''
+const assert = require("node:assert/strict");
+let key = "0:0:1920:1080", restarts = 0, refreshes = 0;
+const root = {moving: false};
+const moveTimer = {restart() { ++restarts; }};
+const Hyprland = {refreshToplevels() { ++refreshes; }};
+const onEvent = new Function("event", "root", "moveTimer", "Hyprland", EVENT);
+for (const name of ["windowtitle", "windowtitlev2", "activewindow", "activewindowv2", "movewindow", "fullscreen"])
+    onEvent({name}, root, moveTimer, Hyprland);
+assert.equal(root.moving, false);
+assert.equal(restarts, 0);
+assert.equal(refreshes, 2);
+const check = new Function("currentGeometry", "lastGeometry", "moving", "moveTimer",
+    GEOMETRY + "; return {lastGeometry, moving};");
+let state = check(() => key, "", false, moveTimer);
+assert.equal(state.moving, false);
+state = check(() => key, state.lastGeometry, false, moveTimer);
+assert.equal(restarts, 0);
+key = "10:20:1280:720";
+state = check(() => key, "0:0:1920:1080", false, moveTimer);
+assert.equal(state.moving, true);
+assert.equal(restarts, 1);
+'''.replace("EVENT);", json.dumps(event) + ");").replace("GEOMETRY +", json.dumps(geometry) + " +")
+        subprocess.run(["node", "-e", checks], check=True, capture_output=True, text=True)
+
+    def test_hud_explains_unsupported_fps_and_stops_waiting_for_missing_stats(self):
+        qml = Path(__file__).resolve().parents[1].joinpath("modules/GameHud.qml").read_text()
+        fps = qml.split("readonly property string fpsText: ", 1)[1].split("\n    readonly property", 1)[0]
+        framegen = qml.split("readonly property string frameGenerationText: ", 1)[1].split("\n    onTargetChanged", 1)[0]
+        checks = r'''
+const assert = require("node:assert/strict");
+const fps = new Function("root", "I18n", "return " + FPS);
+const framegen = new Function("GameProfiles", "I18n", "return " + FRAMEGEN);
+const I18n = {t: (text, value) => text.replace("%1", value)};
+const root = {sample: null, error: "", target: {lastIpcObject: {xwayland: false}}};
+assert.equal(fps(root, I18n), "FPS unavailable on native Wayland");
+root.target.lastIpcObject.xwayland = true;
+assert.equal(fps(root, I18n), "Waiting for game frames…");
+root.error = "counter failed";
+assert.equal(fps(root, I18n), "counter failed");
+root.sample = {fps: 42.4};
+assert.equal(fps(root, I18n), "FPS 42");
+const state = {captureInfo: {active: true}, captureStats: null, captureStatsTimedOut: false};
+assert.equal(framegen(state, I18n), "Measuring frame generation…");
+state.captureStatsTimedOut = true;
+assert.equal(framegen(state, I18n), "Frame generation stats unavailable");
+state.captureStats = {shown: 59.7};
+assert.equal(framegen(state, I18n), "Delivered 60 FPS");
+state.captureInfo.active = false;
+assert.equal(framegen(state, I18n), "Frame generation standby");
+'''.replace("FPS);", json.dumps(fps) + ");").replace("FRAMEGEN);", json.dumps(framegen) + ");")
+        subprocess.run(["node", "-e", checks], check=True, capture_output=True, text=True)
+
     def test_qml_game_mode_wiring_covers_blur_background_dnd_and_idle(self):
         root = Path(__file__).resolve().parents[1]
 
@@ -344,6 +403,45 @@ assert.match(String(preflight.error), /60 FPS.*60 Hz/);
         self.assertIn("captureStatsTimedOut", profiles_qml)
         self.assertIn("Canlı yakalama başlatılamadı", profiles_qml)
         self.assertIn("İstatistik bekleniyor", panel)
+
+
+class GameDiscoveryChecks(unittest.TestCase):
+    def test_minecraft_appears_in_game_selector_without_matching_titles(self):
+        minecraft_args = b"java\0net.fabricmc.loader.impl.launch.knot.KnotClient\0--gameDir\0/game\0--assetsDir\0/assets\0"
+        cases = [
+            ("com.mojang.minecraft", "com.mojang.minecraft", "", b"", True),
+            ("Minecraft", "Minecraft", "/runtime/java", b"", True),
+            ("Minecraft* 1.21.1", "java", "/runtime/java", b"", True),
+            ("java", "Minecraft 1.21.1", "/runtime/java", b"", True),
+            ("net.minecraft.client.main.Main", "java", "/runtime/java", b"", True),
+            ("java", "java", "/runtime/java", minecraft_args, True),
+            ("java", "java", "/runtime/java", b"java\0-jar\0editor.jar\0", False),
+            ("java", "java", "/runtime/java", b"java\0--gameDir\0/game\0", False),
+            ("app.zen_browser.zen", "app.zen_browser.zen", "/usr/bin/zen", b"", False),
+            ("kitty", "kitty", "/usr/bin/kitty", b"", False),
+            ("xmcl", "xmcl", "/usr/bin/xmcl", b"", False),
+            ("minecraft-launcher", "minecraft-launcher", "/usr/bin/minecraft-launcher", b"", False),
+            ("game.exe", "game.exe", "/usr/bin/wine", b"", True),
+        ]
+        for current, initial, executable, arguments, expected in cases:
+            with self.subTest(current=current, initial=initial, arguments=arguments):
+                client = dict(pid=123, title="Minecraft 1.21.1", address="0x123", monitor=0,
+                              **{"class": current, "initialClass": initial})
+                result = subprocess.CompletedProcess([], 0, stdout=json.dumps([client]))
+                with patch.object(profiles.subprocess, "run", return_value=result), \
+                     patch.object(profiles, "steam_id", return_value=""), \
+                     patch.object(Path, "readlink", return_value=Path(executable)), \
+                     patch.object(Path, "read_bytes", return_value=arguments):
+                    windows = profiles.running_windows()
+                self.assertEqual(len(windows), 1)
+                self.assertEqual(windows[0]["isGame"], expected)
+                self.assertEqual(windows[0]["address"], "0x123")
+
+    def test_minecraft_process_exit_during_discovery_is_harmless(self):
+        client = {"class": "java", "pid": 123}
+        with patch.object(Path, "read_bytes", side_effect=ProcessLookupError()):
+            self.assertFalse(profiles.minecraft_client(client, "/runtime/java"))
+            self.assertTrue(profiles.minecraft_client(client | {"class": "Minecraft"}, "/runtime/java"))
 
 
 if __name__ == "__main__":

@@ -324,6 +324,11 @@ Singleton {
     }
 
     IpcHandler {
+        function adjustVolume(direction: int): void {
+            if (direction > 0) root.incrementVolume(0);
+            else root.decrementVolume(0);
+            ShellState.componentsForActive()?.panels?.osd.showAudio();
+        }
         function showOsd(): void { ShellState.componentsForActive()?.panels?.osd.showAudio(); }
         function openMixer(): void { ShellState.componentsForActive()?.panels?.osd.openMixer(); }
         function closeMixer(): void { ShellState.componentsForActive()?.panels?.osd.closeMixer(); }

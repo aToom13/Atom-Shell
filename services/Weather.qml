@@ -20,6 +20,8 @@ Singleton {
     property double ipApiBlockedUntil: 0
     property bool citiesLoaded: false
     property string pendingCoords
+    property string configuredLocation
+    property string error
 
     readonly property string icon: cc ? Icons.getWeatherIcon(cc.weatherCode) : "cloud_alert"
     readonly property string description: cc?.weatherDesc ?? qsTr("No weather")
@@ -38,9 +40,22 @@ Singleton {
 
     function reload(): void {
         const configLocation = GlobalConfig.services.weatherLocation;
+        if (configLocation !== configuredLocation) {
+            configuredLocation = configLocation;
+            loc = "";
+            city = "";
+            error = "";
+            cc = null;
+            forecast = [];
+            hourlyForecast = [];
+        }
 
         if (configLocation) {
             if (configLocation.indexOf(",") !== -1 && !isNaN(parseFloat(configLocation.split(",")[0]))) {
+                if (!validCoordinates(configLocation)) {
+                    error = qsTr("Invalid coordinates");
+                    return;
+                }
                 loc = configLocation;
                 fetchCityFromCoords(configLocation);
             } else {
@@ -84,6 +99,13 @@ Singleton {
                     console.warn(lc, `ip-api request failed: ${error}`);
             });
         }
+    }
+
+    function validCoordinates(value: string): bool {
+        const parts = value.split(",");
+        if (parts.length !== 2 || parts.some(part => !part.trim())) return false;
+        const [lat, lon] = parts.map(Number);
+        return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
     }
 
     function recordIpApiRateLimit(metadata: var): bool {
@@ -181,6 +203,7 @@ Singleton {
         };
 
         Requests.get(nominatimUrl, text => {
+            if (root.loc !== coords) return;
             let geo;
             try {
                 geo = JSON.parse(text).features?.[0]?.properties.geocoding;
@@ -212,27 +235,36 @@ Singleton {
         const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityName)}&count=1&language=${lang}&format=json`;
 
         Requests.get(url, text => {
-            const json = JSON.parse(text);
+            if (GlobalConfig.services.weatherLocation !== cityName) return;
+            let json;
+            try { json = JSON.parse(text); }
+            catch (failure) { error = qsTr("Could not read weather location"); return; }
             if (json.results && json.results.length > 0) {
                 const result = json.results[0];
                 loc = result.latitude + "," + result.longitude;
                 city = fixCityName(result.name);
+                error = "";
             } else {
                 loc = "";
-                reload();
+                error = qsTr("City not found");
             }
-        });
+        }, () => { if (GlobalConfig.services.weatherLocation === cityName) error = qsTr("Could not read weather location"); });
     }
 
     function fetchWeatherData(): void {
+        const location = loc;
         const url = getWeatherUrl();
         if (url === "")
             return;
 
         Requests.get(url, text => {
-            const json = JSON.parse(text);
+            if (loc !== location) return;
+            let json;
+            try { json = JSON.parse(text); }
+            catch (failure) { error = qsTr("Could not read weather data"); return; }
             if (!json.current || !json.daily)
                 return;
+            error = "";
 
             cc = {
                 weatherCode: json.current.weather_code,
@@ -283,10 +315,10 @@ Singleton {
     }
 
     function getWeatherUrl(): string {
-        if (!loc || loc.indexOf(",") === -1)
+        if (!validCoordinates(loc))
             return "";
 
-        const [lat, lon] = loc.split(",").map(s => s.trim());
+        const [lat, lon] = loc.split(",").map(Number);
         const baseUrl = "https://api.open-meteo.com/v1/forecast";
         const params = ["latitude=" + lat, "longitude=" + lon, "hourly=weather_code,temperature_2m,precipitation_probability", "daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset", "current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m", "timezone=auto", "forecast_days=7"];
 

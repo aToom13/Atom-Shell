@@ -62,13 +62,8 @@ ShellRoot {
             const name = event.name;
             const changesLayout = ["movewindow", "openwindow", "closewindow", "changefloatingmode", "fullscreen"]
                 .some(prefix => name.startsWith(prefix));
-            const interaction = changesLayout || ["activewindow", "windowtitle"].some(prefix => name.startsWith(prefix));
             if (changesLayout)
                 Hyprland.refreshToplevels();
-            if (interaction) {
-                root.moving = true;
-                moveTimer.restart();
-            }
         }
     }
 

@@ -11,7 +11,7 @@ import tempfile
 
 shell = Path(__file__).resolve().parent.parent
 cases = [
-    dict(name='unarmed', armed=False, expected='normal açılış'),
+    dict(name='unarmed', armed=False, expected='normal boot'),
     dict(name='battery', battery=True, success=True, power=True),
     dict(name='low', percentage=49, success=True, power=True),
     dict(name='battery-low', battery=True, percentage=49, success=True, power=True),
@@ -22,24 +22,27 @@ cases = [
     dict(name='prompt-hibernate', battery=True, percentage=10, policy=True, manual=False, dialogAction='hibernate', preview=True, success=True),
     dict(name='reserve-force', battery=True, percentage=5, policy=True, manual=False, dialogAction='hibernate', preview=True, success=True),
     dict(name='charging-reserve', battery=False, percentage=0, policy=True, manual=False, success=True),
-    dict(name='invalid-battery', percentage=-1, expected='Geçerli pil'),
-    dict(name='invalid-overfull', percentage=101, expected='Geçerli pil'),
-    dict(name='unsupported', support='no', expected='desteklemiyor'),
-    dict(name='unavailable', support='na', expected='desteklemiyor'),
-    dict(name='bad-reply', malformed=True, expected='sorgulanamadı'),
-    dict(name='lock-timeout', autoLock=False, expected='Kilit onayı'),
+    dict(name='invalid-battery', percentage=-1, expected='valid battery'),
+    dict(name='invalid-overfull', percentage=101, expected='valid battery'),
+    dict(name='unsupported', support='no', expected='does not support'),
+    dict(name='unavailable', support='na', expected='does not support'),
+    dict(name='bad-reply', malformed=True, expected='Failed to query'),
+    dict(name='lock-timeout', autoLock=False, expected='Lock confirmation'),
     dict(name='unplug', autoLock=False, unplug=True, success=True, power=True),
-    dict(name='invalid-during-lock', autoLock=False, unplug=True, dropCharge=True, expected='Pil koşulları'),
+    dict(name='invalid-during-lock', autoLock=False, unplug=True, dropCharge=True, expected='Battery conditions'),
     dict(name='denied', expected='Access denied', power=True),
     dict(name='challenge', support='challenge', expected='Access denied', power=True),
     dict(name='success', success=True, power=True),
     dict(name='resume', success=True, resume=True, power=True),
-    dict(name='missing-query', missingQuery=True, expected='zaman aşımına'),
-    dict(name='missing-command', missingPower=True, expected='başlatılamadı'),
+    dict(name='missing-query', missingQuery=True, expected='timed out'),
+    dict(name='missing-command', missingPower=True, expected='Failed to initiate'),
 ]
 with tempfile.TemporaryDirectory(prefix='hibernation-check-') as directory:
     temporary = Path(directory)
     calls = temporary/'calls'
+    isolated_config = temporary/'config/caelestia'
+    isolated_config.mkdir(parents=True)
+    (isolated_config/'language.json').write_text('{"language":"en"}')
     fixture = temporary/'power.py'
     fixture.write_text("""from pathlib import Path
 import sys,time
@@ -183,7 +186,7 @@ ShellRoot {
         with os.fdopen(handle,'w') as f:
             f.write(qml)
         platform = 'wayland' if os.environ.get('WAYLAND_DISPLAY') else 'offscreen'
-        environment = dict(os.environ, QT_QPA_PLATFORM=platform, QT_QUICK_BACKEND='software')
+        environment = dict(os.environ, XDG_CONFIG_HOME=str(temporary/'config'), XDG_STATE_HOME=str(temporary/'state'), LANG='C.UTF-8', LC_ALL='C.UTF-8', QT_QPA_PLATFORM=platform, QT_QUICK_BACKEND='software')
         expected = Counter()
         if '--menu-only' not in sys.argv:
             result = subprocess.run([shutil.which('quickshell'),'--no-color','-p',filename],
@@ -340,7 +343,7 @@ ShellRoot {
 }
 '''.replace('QUERY',json.dumps(next(case['query'] for case in cases if case['name'] == 'denied'))).replace('POWER',json.dumps([sys.executable,str(fixture),str(calls),'menu','deny'])).replace('SHELL_URL',json.dumps((shell/'shell.qml').as_uri()))
         Path(filename).write_text(menu)
-        environment = dict(os.environ, QT_QPA_PLATFORM='wayland', QT_QUICK_BACKEND='software')
+        environment = dict(os.environ, XDG_CONFIG_HOME=str(temporary/'config'), XDG_STATE_HOME=str(temporary/'state'), LANG='C.UTF-8', LC_ALL='C.UTF-8', QT_QPA_PLATFORM='wayland', QT_QUICK_BACKEND='software')
         result = subprocess.run([shutil.which('quickshell'),'--no-color','-p',filename],
                                 capture_output=True,text=True,env=environment,timeout=15)
         output = result.stdout+result.stderr

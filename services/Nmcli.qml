@@ -419,13 +419,7 @@ Singleton {
             immediateCheckTimer.start();
         }
 
-        if (password && password.length > 0 && hasBssid) {
-            const bssidUpper = bssid.toUpperCase();
-            createConnectionWithPassword(ssid, bssidUpper, password, callback);
-            return;
-        }
-
-        let cmd = [root.nmcliCommandDevice, root.nmcliCommandWifi, "connect", ssid];
+        let cmd = [root.nmcliCommandDevice, root.nmcliCommandWifi, "connect", hasBssid ? bssid : ssid];
         if (password && password.length > 0) {
             cmd.push(root.connectionParamPassword, password);
         }
@@ -444,49 +438,6 @@ Singleton {
             } else if (!result.success && root.pendingConnection) {} else if (result.success && callback) {} else if (!result.success && !root.pendingConnection) {
                 if (callback)
                     callback(result);
-            }
-        });
-    }
-
-    function createConnectionWithPassword(ssid: string, bssidUpper: string, password: string, callback: var): void {
-        checkAndDeleteConnection(ssid, () => {
-            const cmd = [root.nmcliCommandConnection, "add", root.connectionParamType, root.deviceTypeWifi, root.connectionParamConName, ssid, root.connectionParamIfname, "*", root.connectionParamSsid, ssid, root.connectionParamBssid, bssidUpper, root.securityKeyMgmt, root.keyMgmtWpaPsk, root.securityPsk, password];
-
-            executeCommand(cmd, result => {
-                if (result.success) {
-                    loadSavedConnections(() => {});
-                    activateConnection(ssid, callback);
-                } else {
-                    const hasDuplicateWarning = result.error && (result.error.includes("another connection with the name") || result.error.includes("Reference the connection by its uuid"));
-
-                    if (hasDuplicateWarning || (result.exitCode > 0 && result.exitCode < 10)) {
-                        loadSavedConnections(() => {});
-                        activateConnection(ssid, callback);
-                    } else {
-                        console.warn(lc, "Connection profile creation failed, trying fallback...");
-                        let fallbackCmd = [root.nmcliCommandDevice, root.nmcliCommandWifi, "connect", ssid, root.connectionParamPassword, password];
-                        executeCommand(fallbackCmd, fallbackResult => {
-                            if (callback)
-                                callback(fallbackResult);
-                        });
-                    }
-                }
-            });
-        });
-    }
-
-    function checkAndDeleteConnection(ssid: string, callback: var): void {
-        executeCommand([root.nmcliCommandConnection, "show", ssid], result => {
-            if (result.success) {
-                executeCommand([root.nmcliCommandConnection, "delete", ssid], deleteResult => {
-                    Qt.callLater(() => {
-                        if (callback)
-                            callback();
-                    }, 300);
-                });
-            } else {
-                if (callback)
-                    callback();
             }
         });
     }
@@ -668,27 +619,25 @@ Singleton {
         const keyManagement = [root.keyMgmtWpaPsk, "sae"].includes(normalizedSecurity) ? normalizedSecurity : root.keyMgmtWpaPsk;
         const isSecure = normalizedSecurity && normalizedSecurity !== "none";
 
-        // Remove any stale profile with the same name first so we don't collide.
-        checkAndDeleteConnection(ssid, () => {
-            let cmd = [root.nmcliCommandConnection, "add", root.connectionParamType, root.deviceTypeWifi, root.connectionParamConName, ssid, root.connectionParamIfname, "*", root.connectionParamSsid, ssid, root.connectionParamHidden, hidden ? "yes" : "no"];
-
-            if (isSecure) {
-                cmd.push(root.securityKeyMgmt, keyManagement, root.securityPsk, password);
+        const profileName = `Nexus ${ssid} ${Date.now()}`;
+        let cmd = [root.nmcliCommandConnection, "add", root.connectionParamType, root.deviceTypeWifi, root.connectionParamConName, profileName, root.connectionParamIfname, "*", root.connectionParamSsid, ssid, root.connectionParamHidden, hidden ? "yes" : "no"];
+        if (isSecure)
+            cmd.push(root.securityKeyMgmt, keyManagement, root.securityPsk, password);
+        executeCommand(cmd, result => {
+            if (!result.success) {
+                if (callback) callback(result);
+                return;
             }
-
-            executeCommand(cmd, result => {
-                if (result.success) {
+            activateConnection(profileName, activated => {
+                if (activated.success) {
                     loadSavedConnections(() => {});
-                    activateConnection(ssid, callback);
+                    if (callback) callback(activated);
                 } else {
-                    const hasDuplicateWarning = result.error && (result.error.includes("another connection with the name") || result.error.includes("Reference the connection by its uuid"));
-
-                    if (hasDuplicateWarning) {
+                    // Delete only the profile created by this attempt.
+                    executeCommand([root.nmcliCommandConnection, "delete", "id", profileName], () => {
                         loadSavedConnections(() => {});
-                        activateConnection(ssid, callback);
-                    } else if (callback) {
-                        callback(result);
-                    }
+                        if (callback) callback(activated);
+                    });
                 }
             });
         });

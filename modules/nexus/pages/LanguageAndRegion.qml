@@ -77,7 +77,7 @@ PageBase {
         command: ["localectl", "status"]
         stdout: StdioCollector {
             onStreamFinished: {
-                const locale = text.match(/System Locale:\s*LANG=([^\s]+)/);
+                const locale = text.match(/\bLANG=([^\s]+)/);
                 root.systemLocale = locale?.[1] ?? Qt.locale().name;
             }
         }
@@ -262,12 +262,15 @@ PageBase {
                     leadingIcon: "location_on"
                     text: GlobalConfig.services.weatherLocation
                     emptyIsValid: true
-                    supportingText: qsTr("Leave empty to detect your location automatically")
+                    supportingText: Weather.error || qsTr("Leave empty to detect your location automatically")
                     onAccepted: saveLocation()
 
                     function saveLocation(): void {
-                        GlobalConfig.services.weatherLocation = text.trim();
-                        Weather.reload();
+                        const value = text.trim();
+                        if (GlobalConfig.services.weatherLocation === value)
+                            Weather.reload();
+                        else
+                            GlobalConfig.services.weatherLocation = value;
                         focus = false;
                     }
                 }

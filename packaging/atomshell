@@ -21,13 +21,10 @@ if [[ "${QT_QPA_PLATFORMTHEME:-}" == "qtengine" || -z "${QT_QPA_PLATFORMTHEME:-}
     export QT_QPA_PLATFORMTHEME="gtk3"
 fi
 
-qs_runtime() {
-    if command -v atomshell-runtime >/dev/null 2>&1; then
-        command atomshell-runtime "$@"
-    else
-        command qs "$@"
-    fi
-}
+qs_runtime=qs
+if command -v atomshell-runtime >/dev/null 2>&1; then
+    qs_runtime=atomshell-runtime
+fi
 
 require_shell() {
     [[ -f $shell_dir/shell.qml ]] || {
@@ -36,8 +33,14 @@ require_shell() {
     }
 }
 
+start_shell() {
+    require_shell
+    # ponytail: isolate the caller's cleanup; use a service if crash restarts are needed.
+    systemd-run --user --scope --quiet --slice=app.slice "$qs_runtime" -c caelestia -n -d
+}
+
 instance_pids() {
-    qs_runtime list --all 2>/dev/null | awk -v path="$shell_dir/shell.qml" '
+    "$qs_runtime" list --all 2>/dev/null | awk -v path="$shell_dir/shell.qml" '
         /^  Process ID:/ { pid=$3 }
         /^  Config path:/ {
             config=$0
@@ -72,39 +75,52 @@ stop_shell() {
 
 case "${1:-start}" in
     start)
-        require_shell
-        qs_runtime -c caelestia -n -d
+        start_shell
+        ;;
+    lock)
+        if "$qs_runtime" -c caelestia ipc call lock lock 2>/dev/null; then
+            exit 0
+        fi
+        start_shell || true
+        # ponytail: bound recovery to 10 seconds; use a separate locker if the shell cannot start.
+        for ((attempt = 0; attempt < 100; attempt++)); do
+            if "$qs_runtime" -c caelestia ipc call lock lock 2>/dev/null; then
+                exit 0
+            fi
+            sleep 0.1
+        done
+        printf 'Atom Shell IPC is unavailable; the session was not locked.\n' >&2
+        exit 1
         ;;
     run)
         require_shell
-        qs_runtime -c caelestia -n
+        "$qs_runtime" -c caelestia -n
         ;;
     stop)
         stop_shell
         ;;
     restart)
         stop_shell
-        require_shell
-        qs_runtime -c caelestia -n -d
+        start_shell
         ;;
     status)
-        qs_runtime list --all | awk -v path="$shell_dir/shell.qml" '
+        "$qs_runtime" list --all | awk -v path="$shell_dir/shell.qml" '
             $0 ~ "Config path: " path { found=1 }
             END { print found ? "Atom Shell çalışıyor." : "Atom Shell çalışmıyor."; exit !found }
         '
         ;;
     log)
-        qs_runtime -c caelestia log
+        "$qs_runtime" -c caelestia log
         ;;
     ipc)
         shift
-        qs_runtime -c caelestia ipc "$@"
+        "$qs_runtime" -c caelestia ipc "$@"
         ;;
     settings|nexus)
         if command -v caelestia >/dev/null 2>&1; then
             caelestia shell nexus open
         else
-            qs_runtime -c caelestia ipc call nexus open
+            "$qs_runtime" -c caelestia ipc call nexus open
         fi
         ;;
     update|doctor|uninstall|rollback)
@@ -124,7 +140,7 @@ case "${1:-start}" in
         cat <<'EOF'
 Kullanım: atomshell KOMUT
 
-  start | run | stop | restart | status | log
+  start | run | stop | restart | status | log | lock
   settings | nexus         Nexus ayarlarını aç
   ipc ...                  Quickshell IPC komutu gönder
   update | doctor          Kurulumu güncelle veya denetle

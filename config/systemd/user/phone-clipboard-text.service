@@ -1,0 +1,14 @@
+[Unit]
+Description=Sync Android text clipboard to Wayland
+After=graphical-session.target
+PartOf=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Environment=SDL_VIDEO_DRIVER=wayland
+ExecStart=/bin/bash -c 'target=$$("%h/.local/bin/phone-control" target) && exec scrcpy --serial "$$target" --no-window --no-video --no-audio --verbosity=warn'
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=graphical-session.target

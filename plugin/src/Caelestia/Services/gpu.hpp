@@ -1,6 +1,7 @@
 #pragma once
 
 #include "tickingservice.hpp"
+#include "drmusage.hpp"
 
 #include <qprocess.h>
 #include <qqmlintegration.h>
@@ -18,7 +19,7 @@ public:
         Auto,    // user override is empty (config "") — resolve by probing
         None,    // no usable GPU
         Nvidia,  // queried via nvidia-smi
-        Generic, // queried via /sys/class/drm/card*/device/gpu_busy_percent
+        Generic, // queried via sysfs, or unprivileged i915 DRM client counters
     };
     Q_ENUM(Type)
 
@@ -27,6 +28,7 @@ private:
     Q_PROPERTY(QString name READ name NOTIFY nameChanged)
     Q_PROPERTY(qreal percentage READ percentage NOTIFY percentageChanged)
     Q_PROPERTY(qreal temperature READ temperature NOTIFY temperatureChanged)
+    Q_PROPERTY(bool temperatureIsPackage READ temperatureIsPackage NOTIFY temperatureChanged)
 
 public:
     explicit Gpu(QObject* parent = nullptr);
@@ -35,6 +37,7 @@ public:
     [[nodiscard]] QString name() const;
     [[nodiscard]] qreal percentage() const;
     [[nodiscard]] qreal temperature() const;
+    [[nodiscard]] bool temperatureIsPackage() const;
 
 signals:
     void typeChanged();
@@ -77,10 +80,12 @@ private:
     QString m_name;
     qreal m_percentage = 0.0;
     qreal m_temperature = 0.0;
+    bool m_temperatureIsPackage = false;
 
     // /sys/class/drm card busy files, enumerated once at construction (the card
     // set is static at runtime) and reused by resolution and the tick path.
     QStringList m_busyFiles;
+    drmusage::Sampler m_drmUsage;
 
     // Bumped per resolution so callbacks from a superseded probe are dropped
     int m_generation = 0;

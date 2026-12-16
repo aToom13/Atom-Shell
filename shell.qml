@@ -56,7 +56,15 @@ ShellRoot {
     ServiceLoader {}
 
     Background {}
-    Drawers {}
+    Drawers {
+        id: drawers
+    }
+
+    Binding {
+        target: ShellState
+        property: "drawers"
+        value: drawers
+    }
     HibernationDialogs {
         hibernation: root.hibernation
     }

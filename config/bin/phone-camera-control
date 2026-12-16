@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import json
+import signal
+import subprocess
+import sys
+import tkinter as tk
+from pathlib import Path
+
+CONTROL = Path.home() / ".local" / "bin" / "phone-control"
+BG = "#16181d"
+CARD = "#22262e"
+FG = "#e6e8ee"
+MUTED = "#9aa0ad"
+ACCENT = "#7aa2f7"
+OK = "#8bd5a7"
+ERR = "#f28b82"
+
+
+def run(*args: str) -> tuple[bool, str]:
+    try:
+        proc = subprocess.run(
+            [str(CONTROL), *args],
+            capture_output=True, text=True, timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, str(exc)
+    output = (proc.stdout or proc.stderr or "").strip()
+    return proc.returncode == 0, output
+
+
+class ControlCenter:
+    def __init__(self, root: tk.Tk) -> None:
+        self.root = root
+        self.busy = False
+        self.active = False
+        self.camera = "front"
+        self.rotation = 0
+
+        root.title("S25 Ultra Kamera Kontrol")
+        root.configure(bg=BG)
+        root.geometry("380x330")
+        root.resizable(False, False)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        root.attributes("-topmost", True)
+
+        tk.Label(root, text="S25 Ultra Kamera", bg=BG, fg=FG,
+                 font=("Sans", 15, "bold")).pack(pady=(16, 2))
+        self.status = tk.Label(root, text="Kamera kapalı", bg=BG, fg=MUTED,
+                               font=("Sans", 10))
+        self.status.pack(pady=(0, 10))
+
+        buttons = tk.Frame(root, bg=BG)
+        buttons.pack(fill="x", padx=20)
+        self.start_btn = self.button(buttons, "Başlat", self.start, ACCENT)
+        self.start_btn.pack(side="left", expand=True, fill="x", padx=(0, 6))
+        self.stop_btn = self.button(buttons, "Durdur", self.stop, CARD)
+        self.stop_btn.pack(side="left", expand=True, fill="x", padx=(6, 0))
+
+        tk.Label(root, text="Kamera", bg=BG, fg=MUTED,
+                 font=("Sans", 9)).pack(anchor="w", padx=22, pady=(14, 3))
+        cameras = tk.Frame(root, bg=BG)
+        cameras.pack(fill="x", padx=20)
+        self.front_btn = self.button(cameras, "Ön", lambda: self.switch("front"), CARD)
+        self.front_btn.pack(side="left", expand=True, fill="x", padx=(0, 6))
+        self.back_btn = self.button(cameras, "Arka", lambda: self.switch("back"), CARD)
+        self.back_btn.pack(side="left", expand=True, fill="x", padx=(6, 0))
+
+        tk.Label(root, text="Döndürme", bg=BG, fg=MUTED,
+                 font=("Sans", 9)).pack(anchor="w", padx=22, pady=(14, 3))
+        rotations = tk.Frame(root, bg=BG)
+        rotations.pack(fill="x", padx=20)
+        self.rot_buttons: dict[int, tk.Button] = {}
+        for degree in (0, 180):
+            button = self.button(rotations, f"{degree}°",
+                                 lambda d=degree: self.rotate(d), CARD)
+            button.pack(side="left", expand=True, fill="x", padx=3)
+            self.rot_buttons[degree] = button
+
+        tk.Label(
+            root,
+            text="Kamera aktifken uygulamalarda\n“S25 Ultra Camera” cihazını seç.",
+            bg=BG, fg=MUTED, justify="center", font=("Sans", 9),
+        ).pack(pady=(14, 8))
+
+        signal.signal(signal.SIGTERM, lambda *_: root.after(0, self.close))
+        signal.signal(signal.SIGINT, lambda *_: root.after(0, self.close))
+
+        ok, _ = run("webcam", "device-start")
+        if not ok:
+            self.status.configure(text="Telefon bağlantısı kurulamadı", fg=ERR)
+        self.refresh()
+
+    def button(self, parent: tk.Widget, text: str, command, colour: str) -> tk.Button:
+        return tk.Button(
+            parent, text=text, command=command, bg=colour, fg=FG,
+            activebackground=ACCENT, activeforeground=BG,
+            relief="flat", bd=0, padx=10, pady=7,
+            font=("Sans", 10, "bold"), cursor="hand2",
+        )
+
+    def set_busy(self, busy: bool) -> None:
+        self.busy = busy
+        state = "disabled" if busy else "normal"
+        for widget in (
+            self.start_btn, self.stop_btn, self.front_btn, self.back_btn,
+            *self.rot_buttons.values(),
+        ):
+            widget.configure(state=state)
+
+    def call(self, *args: str) -> bool:
+        if self.busy:
+            return False
+        self.set_busy(True)
+        self.status.configure(text="İşleniyor…", fg=MUTED)
+        self.root.update_idletasks()
+        ok, output = run(*args)
+        self.set_busy(False)
+        if not ok:
+            self.status.configure(text="Hata: " + (output or "komut başarısız")[:80], fg=ERR)
+            self.root.after(2500, self.refresh)
+            return False
+        self.refresh()
+        return True
+
+    def start(self) -> None:
+        self.call("webcam", "start", "--camera", self.camera, "--rotate", str(self.rotation))
+
+    def stop(self) -> None:
+        self.call("webcam", "stop", "--keep-device")
+
+    def switch(self, camera: str) -> None:
+        self.call("webcam", "switch", camera)
+
+    def rotate(self, degrees: int) -> None:
+        self.call("webcam", "rotate", str(degrees))
+
+    def refresh(self) -> None:
+        ok, output = run("webcam", "status")
+        if ok:
+            try:
+                data = json.loads(output)
+            except ValueError:
+                data = {}
+            self.active = bool(data.get("active"))
+            self.camera = data.get("camera") or self.camera
+            self.rotation = int(data.get("rotation", 0) or 0)
+            present = bool(data.get("device_present"))
+            if self.active:
+                name = "Ön" if self.camera == "front" else "Arka"
+                self.status.configure(text=f"● Aktif · {name} kamera · {self.rotation}°", fg=OK)
+            elif data.get("recovering"):
+                self.status.configure(text="Bağlantı yeniden kuruluyor…", fg=MUTED)
+            elif present:
+                self.status.configure(text="○ Kamera kapalı · cihaz hazır", fg=MUTED)
+            else:
+                self.status.configure(text="○ Kamera kapalı", fg=MUTED)
+        else:
+            self.status.configure(text="Telefon bağlantısı kurulamadı", fg=ERR)
+
+        self.start_btn.configure(bg=ACCENT if not self.active else CARD)
+        self.stop_btn.configure(bg=ACCENT if self.active else CARD)
+        self.front_btn.configure(bg=ACCENT if self.camera == "front" else CARD)
+        self.back_btn.configure(bg=ACCENT if self.camera == "back" else CARD)
+        for degree, button in self.rot_buttons.items():
+            button.configure(bg=ACCENT if self.rotation == degree else CARD)
+        self.root.after(1200, self.refresh)
+
+    def close(self) -> None:
+        # The device watcher owns the device lifetime; only stop the stream.
+        run("webcam", "stop", "--keep-device")
+        self.root.destroy()
+
+
+def main() -> int:
+    try:
+        root = tk.Tk()
+    except tk.TclError as exc:
+        print(f"Pencere açılamadı: {exc}", file=sys.stderr)
+        return 1
+    ControlCenter(root)
+    root.mainloop()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

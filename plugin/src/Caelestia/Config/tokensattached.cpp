@@ -24,11 +24,10 @@ const AppearanceConfig* resolveAppearance(GlobalConfig* config, bool complete, c
 
 Tokens::Tokens(QObject* parent)
     : QQuickAttachedPropertyPropagator(parent)
-    , m_font(new FontTokens(this))
     , m_anim(new AnimTokens(this)) {
+    initialize();
     bindAnim();
     bindFont();
-    initialize();
 }
 
 void Tokens::classBegin() {}
@@ -84,7 +83,7 @@ void Tokens::bindAnim() {
 
 void Tokens::bindFont() {
     auto* appearance = m_config ? m_config->appearance() : GlobalConfig::instance()->appearance();
-    m_font->bindFont(appearance->font());
+    m_font = appearance->font()->fontTokens();
 }
 
 #define TOKENS_ATTACHED_GETTER(Type, name)                                                                             \

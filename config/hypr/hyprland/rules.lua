@@ -115,6 +115,7 @@ hl.window_rule({
 })
 
 -- Special workspaces
+hl.window_rule({ match = { title = "DeX" }, workspace = "special:dex silent" })
 hl.window_rule({ match = { class = "btop" }, workspace = "special:sysmon" })
 hl.window_rule({
     match            = {

@@ -76,6 +76,19 @@ def steam_id(pid):
     return ""
 
 
+def minecraft_client(client, executable):
+    for field in ("class", "initialClass"):
+        if re.fullmatch(r"(?:com\.mojang\.minecraft|minecraft(?:[\s*].*)?|net\.minecraft\..+)", str(client.get(field, "")), re.IGNORECASE):
+            return True
+    if Path(executable).name not in {"java", "javaw"}:
+        return False
+    try:
+        arguments = Path(f"/proc/{int(client.get('pid', 0))}/cmdline").read_bytes().split(b"\0")
+    except OSError:
+        return False
+    return b"--gameDir" in arguments and b"--assetsDir" in arguments
+
+
 def running_windows():
     result = subprocess.run(["hyprctl", "-j", "clients"], capture_output=True, text=True, timeout=8, check=True)
     clients = json.loads(result.stdout)
@@ -94,7 +107,7 @@ def running_windows():
             app_class = Path(executable).name or f"pid-{pid}"
         key = "steam-" + app_id if app_id else "app-" + hashlib.sha256((app_class.lower() + executable).encode()).hexdigest()[:16]
         title = str(client.get("title") or app_class)[:200]
-        game = bool(app_id) or app_class.lower().endswith(".exe")
+        game = bool(app_id) or app_class.lower().endswith(".exe") or minecraft_client(client, executable)
         windows.setdefault(key, dict(key=key, name=title, appClass=app_class, steamId=app_id,
                                      executable=executable, isGame=game, address=str(client.get("address", "")),
                                      monitor=client.get("monitor")))
@@ -168,7 +181,7 @@ def write_framegen_config(profile):
         os.chmod(temp, 0o600)
         multiplier = "auto" if prefs["frameGeneration"] == 0 else prefs["frameGeneration"]
         stream.write(f'multiplier = {multiplier}\nflow_scale = {prefs["flowScale"]}\n'
-                     f'min_fps = {prefs["frameGenerationMinFps"]}\nlatency = {prefs["frameGenerationLatency"]}\nfifo = true\npreserve_images = false\n')
+                     f'min_fps = {prefs["frameGenerationMinFps"]}\nlatency = {prefs["frameGenerationLatency"]}\nfifo = true\npreserve_images = false\nstats = true\n')
         stream.flush()
         os.fsync(stream.fileno())
     temp.replace(path)

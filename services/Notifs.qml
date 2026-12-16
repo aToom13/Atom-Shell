@@ -32,7 +32,7 @@ Singleton {
     function shouldShowPopup(urgency = NotificationUrgency.Normal): bool {
         if (urgency === NotificationUrgency.Critical)
             return true;
-        if (props.dnd || GameMode.muteNotifications || ShellState.anySidebarOpen())
+        if (props.dnd || GameMode.muteNotifications || WorkService.muteNotifications || ShellState.anySidebarOpen())
             return false;
         if (GlobalConfig.notifs.fullscreen === "off" && hasFullscreen())
             return false;

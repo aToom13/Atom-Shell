@@ -225,6 +225,9 @@ PageBase {
             placeholderText: qsTr("Search packages")
             leadingIcon: "search"
             trailingIcon: text ? "close" : ""
+            trailingIconClickable: true
+            onTrailingIconClicked: clear()
+            Keys.onEscapePressed: clear()
             onTextChanged: root.query = text
         }
 

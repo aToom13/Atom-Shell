@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Widgets
@@ -27,11 +28,14 @@ PageBase {
 
     title: qsTr("All apps")
     isSubPage: true
+    flickable.interactive: false
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         width: root.cappedWidth
+        height: root.flickable.height - root.flickable.topMargin - root.flickable.bottomMargin
+        implicitHeight: height
         spacing: Tokens.spacing.extraSmall / 2
 
         StyledTextField {
@@ -40,6 +44,9 @@ PageBase {
             placeholderText: qsTr("Search apps")
             leadingIcon: "search"
             trailingIcon: text ? "close" : ""
+            trailingIconClickable: true
+            onTrailingIconClicked: clear()
+            Keys.onEscapePressed: clear()
             onTextChanged: root.query = text
         }
 
@@ -52,18 +59,27 @@ PageBase {
             FilterButton { filterValue: "hidden"; buttonText: qsTr("Hidden"); buttonIcon: "visibility_off" }
         }
 
-        Repeater {
+        ListView {
             id: list
+            objectName: "appsList"
+
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            reuseItems: true
+            spacing: Tokens.spacing.extraSmall / 2
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
 
             model: root.filteredApps
 
-            ConnectedRect {
+            delegate: ConnectedRect {
                 id: appItem
 
                 required property DesktopEntry modelData
                 required property int index
 
-                Layout.fillWidth: true
+                width: list.width
                 first: index === 0
                 last: index === list.count - 1
                 implicitHeight: appRow.implicitHeight + appRow.anchors.margins * 2

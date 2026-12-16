@@ -1,0 +1,44 @@
+diff --git a/app/src/receiver.c b/app/src/receiver.c
+index be0be0c..50304aa 100644
+--- a/app/src/receiver.c
++++ b/app/src/receiver.c
+@@ -42,6 +42,19 @@ sc_receiver_destroy(struct sc_receiver *receiver) {
+     sc_mutex_destroy(&receiver->mutex);
+ }
+ 
++static const char clipboard_privacy_hint[] = "x-kde-passwordManagerHint";
++
++static const void *SDLCALL
++private_clipboard_data(void *userdata, const char *mime_type, size_t *size) {
++    if (!mime_type) {
++        return NULL;
++    }
++    const char *value = !strcmp(mime_type, clipboard_privacy_hint)
++                      ? "secret" : userdata;
++    *size = strlen(value);
++    return value;
++}
++
+ static void
+ task_set_clipboard(void *userdata) {
+     assert(sc_thread_is_main());
+@@ -54,7 +67,18 @@ task_set_clipboard(void *userdata) {
+     if (same) {
+         LOGD("Computer clipboard unchanged");
+     } else {
+-        bool ok = SDL_SetClipboardText(text);
++        const char *history = getenv("TELEAPP_CLIPBOARD_HISTORY");
++        bool ok;
++        if (history && !strcmp(history, "1")) {
++            ok = SDL_SetClipboardText(text);
++        } else {
++            const char *mime_types[] = {
++                "text/plain;charset=utf-8", "text/plain", clipboard_privacy_hint,
++            };
++            ok = SDL_SetClipboardData(private_clipboard_data, free, text, mime_types,
++                                      sizeof(mime_types) / sizeof(*mime_types));
++            text = NULL; // SDL owns the buffer, including on failure.
++        }
+         if (ok) {
+             LOGI("Device clipboard copied");
+         } else {

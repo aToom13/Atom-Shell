@@ -78,7 +78,7 @@ Item {
                 id: stateLayer
 
                 onClicked: {
-                    Quickshell.execDetached([...GlobalConfig.general.apps.terminal, "fish", "-C", `exec qalc -i '${root.math}'`]);
+                    Quickshell.execDetached(["python3", `${Quickshell.shellDir}/utils/default_apps.py`, "launch", "Terminal", "--", "fish", "-C", `exec qalc -i '${root.math}'`]);
                     root.list.screenState.launcher = false;
                 }
 

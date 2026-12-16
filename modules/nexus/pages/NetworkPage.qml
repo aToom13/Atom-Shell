@@ -496,6 +496,7 @@ PageBase {
             Layout.fillWidth: true
             first: true
             text: qsTr("VPN")
+            visible: VPN.providerName !== "proton"
             font: Tokens.font.body.medium
             horizontalPadding: Tokens.padding.largeIncreased
             checked: VPN.connected
@@ -518,6 +519,8 @@ PageBase {
 
         ItemList {
             id: providerList
+            objectName: "vpnProviders"
+            first: VPN.providerName === "proton"
 
             showList: true
             placeholderIcon: "add_circle"
@@ -588,6 +591,8 @@ PageBase {
                         StyledText {
                             Layout.fillWidth: true
                             text: {
+                                if (provider.modelData.name === "proton" && !provider.isConnected)
+                                    return I18n.t("Choose countries and servers in the Proton VPN app");
                                 if (!provider.isSelected)
                                     return qsTr("Tap to select");
                                 if (VPN.connecting)
@@ -702,11 +707,28 @@ PageBase {
                         }
                     }
 
+                    IconTextButton {
+                        objectName: "vpnConnect-" + provider.modelData.name
+                        text: provider.modelData.name === "proton" ? I18n.t("Open Proton VPN") : provider.isConnected ? qsTr("Disconnect") : qsTr("Connect")
+                        icon: provider.modelData.name === "proton" ? "open_in_new" : provider.isConnected ? "vpn_key_off" : "vpn_key"
+                        type: IconTextButton.Tonal
+                        disabled: provider.modelData.name !== "proton" && (VPN.connecting || VPN.disconnecting)
+                        onClicked: {
+                            if (provider.modelData.name === "proton")
+                                VPN.openProton();
+                            else if (provider.isConnected)
+                                VPN.disconnect();
+                            else
+                                VPN.connectProvider(provider.modelData.index);
+                        }
+                    }
+
                     IconButton {
                         implicitWidth: implicitHeight + (Tokens.padding.large - padding) * 2
                         type: IconButton.Tonal
                         isRound: true
                         icon: "edit"
+                        visible: provider.modelData.name !== "proton"
                         onClicked: {
                             root.nState.editingVpnIndex = provider.modelData.index;
                             root.nState.openSubPage(4); // Add/edit provider sub-page
@@ -786,7 +808,7 @@ PageBase {
                     IconButton {
                         icon: "edit"
                         type: IconButton.Text
-                        onClicked: Quickshell.execDetached(["kitty", "--title", qsTr("Edit network profile"), "-e", "nmcli", "connection", "edit", "uuid", modelData.uuid])
+                        onClicked: Quickshell.execDetached(["python3", `${Quickshell.shellDir}/utils/default_apps.py`, "launch", "Terminal", "--", "nmcli", "connection", "edit", "uuid", modelData.uuid])
                     }
                     IconButton {
                         icon: "delete"
@@ -855,7 +877,7 @@ PageBase {
                         StyledText { Layout.fillWidth: true; text: modelData.name; font: Tokens.font.body.small; elide: Text.ElideRight }
                         StyledText { Layout.fillWidth: true; text: root.activeVpnUuids.includes(modelData.uuid) ? qsTr("Connected") : modelData.type === "wireguard" ? qsTr("WireGuard tunnel") : qsTr("VPN profile"); color: Colours.palette.m3outline; font: Tokens.font.label.small }
                     }
-                    IconButton { icon: "edit"; type: IconButton.Text; onClicked: Quickshell.execDetached(["kitty", "--title", qsTr("Edit VPN"), "-e", "nmcli", "connection", "edit", "uuid", modelData.uuid]) }
+                    IconButton { icon: "edit"; type: IconButton.Text; onClicked: Quickshell.execDetached(["python3", `${Quickshell.shellDir}/utils/default_apps.py`, "launch", "Terminal", "--", "nmcli", "connection", "edit", "uuid", modelData.uuid]) }
                     IconTextButton {
                         icon: root.activeVpnUuids.includes(modelData.uuid) ? "vpn_key_off" : "vpn_key"
                         text: root.activeVpnUuids.includes(modelData.uuid) ? qsTr("Disconnect") : qsTr("Connect")
@@ -893,7 +915,7 @@ PageBase {
                 icon: "add"
                 text: qsTr("Create VPN")
                 type: ButtonBase.Filled
-                onClicked: Quickshell.execDetached(["kitty", "--title", qsTr("Create VPN profile"), "-e", "nmtui", "edit"])
+                onClicked: Quickshell.execDetached(["python3", `${Quickshell.shellDir}/utils/default_apps.py`, "launch", "Terminal", "--", "nmtui", "edit"])
             }
         }
 
@@ -919,7 +941,7 @@ PageBase {
                 icon: "settings_ethernet"
                 text: qsTr("Connection editor")
                 type: ButtonBase.Filled
-                onClicked: Quickshell.execDetached(["sh", "-c", "command -v nm-connection-editor >/dev/null && exec nm-connection-editor || exec kitty --title 'Network Manager' -e nmtui"])
+                onClicked: Quickshell.execDetached(["sh", "-c", "if command -v nm-connection-editor >/dev/null; then exec nm-connection-editor; else exec python3 \"$HOME/.config/quickshell/caelestia/utils/default_apps.py\" launch Terminal -- nmtui; fi"])
             }
 
             IconTextButton {

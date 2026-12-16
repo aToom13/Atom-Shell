@@ -38,7 +38,7 @@ PageBase {
     }
 
     function parseKdeDevices(text: string): list<var> {
-        return text.trim().split("\n").filter(line => line && !line.endsWith("devices found")).map(line => {
+        return text.trim().split("\n").filter(line => line && !line.endsWith("devices found") && !line.endsWith("aygıt bulundu")).map(line => {
             const clean = line.replace(/^-\s*/, "");
             const split = clean.indexOf(": ");
             if (split >= 0)
@@ -107,7 +107,7 @@ PageBase {
 
     property Process kdeDeviceProcess: Process {
         id: kdeDevicesProc
-        command: ["sh", "-c", "kdeconnect-cli --refresh >/dev/null 2>&1 || true; sleep 0.4; kdeconnect-cli -a --id-name-only 2>/dev/null || true"]
+        command: ["sh", "-c", "LC_ALL=C.UTF-8 kdeconnect-cli --refresh >/dev/null 2>&1 || true; sleep 0.4; LC_ALL=C.UTF-8 kdeconnect-cli -a --id-name-only 2>/dev/null || true"]
         stdout: StdioCollector { onStreamFinished: root.kdeDevices = root.parseKdeDevices(text) }
         onExited: root.kdeConnectRefreshing = false
     }

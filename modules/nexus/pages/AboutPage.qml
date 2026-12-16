@@ -11,8 +11,19 @@ import qs.modules.nexus.common
 PageBase {
     id: root
 
-    // Plugin support is not wired up yet; always 0 for now
-    readonly property int pluginCount: 0
+    property int pluginCount: -1
+    property Process pluginProcess: Process {
+        running: true
+        command: ["hyprctl", "-j", "plugin", "list"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const plugins = JSON.parse(text);
+                    root.pluginCount = Array.isArray(plugins) ? plugins.length : -1;
+                } catch (error) { root.pluginCount = -1; }
+            }
+        }
+    }
 
     property string quickshellVersion
     property string cliVersion
@@ -155,7 +166,7 @@ PageBase {
             first: true
             last: true
             label: qsTr("Loaded plugins")
-            value: root.pluginCount.toString()
+            value: root.pluginCount < 0 ? qsTr("Unknown") : root.pluginCount.toString()
         }
     }
 }

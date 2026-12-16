@@ -46,6 +46,13 @@ Item {
                 iconName: "cloud",
                 text: qsTr("Weather"),
                 enabled: Config.dashboard.showWeather
+            },
+            {
+                component: workComponent,
+                key: "work",
+                iconName: "work_history",
+                text: "Çalışma",
+                enabled: true
             }
         ];
         return allTabs.filter(tab => tab.enabled);
@@ -56,6 +63,7 @@ Item {
 
     implicitWidth: nonAnimWidth
     implicitHeight: nonAnimHeight
+    readonly property bool workSelected: dashboardTabs[screenState.dashboardTab]?.key === "work"
 
     Tabs {
         id: tabs
@@ -191,6 +199,11 @@ Item {
                 id: weatherComponent
 
                 WeatherTab {}
+            }
+
+            Component {
+                id: workComponent
+                Work { screenState: root.screenState }
             }
 
             Behavior on contentX {
