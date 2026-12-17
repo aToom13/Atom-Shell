@@ -7,17 +7,17 @@ deletions() {
     local source=$1 target=$2 result
     [[ -d $source && ! -L $source && ! -L $target ]] || return 1
     [[ -d $target ]] || return 0
-    result=$(LC_ALL=C rsync -a --delete --dry-run --itemize-changes -- "$source/" "$target/") || return 1
-    sed -n 's/^\*deleting  *//p' <<< "$result"
+    result=$(LC_ALL=C rsync -a --delete --dry-run --itemize-changes --out-format='%i|%n' -- "$source/" "$target/") || return 1
+    sed -n 's/^\*deleting *|//p' <<< "$result"
 }
 
 preview_tree() {
-    local plan
+    local plan name
     plan=$(deletions "$1" "$2") || die "Silme önizlemesi başarısız: $2"
     deletion_plans[$2]=$plan
     [[ -n $plan ]] || return 0
     warn "Silinecek yollar ($2):"
-    printf '%s\n' "$plan" >&2
+    while IFS= read -r name; do printf '  %q\n' "$name" >&2; done <<< "$plan"
     [[ $DRY_RUN == true ]] && return 0
     if [[ ! -t 0 ]] || ! confirm "Listelenen yollar silinsin mi?" no; then
         die "Silme onayı yok. Kurulum durduruldu."

@@ -22,6 +22,11 @@ if (preview_tree "$src" "$dst"); then exit 1; fi
 touch "$dst/late"
 if (sync_tree "$src" "$dst"); then exit 1; fi
 [[ -e "$dst/late" ]]
+mkdir "$tmp/spaces"
+touch "$tmp/spaces/   "
+[[ $(deletions "$src" "$tmp/spaces") == "   " ]]
+if (preview_tree "$src" "$tmp/spaces"); then exit 1; fi
+[[ -e "$tmp/spaces/   " ]]
 new_backup
 save_target "$dst" config/shell
 save_target "$tmp/added" bin/added
@@ -47,4 +52,7 @@ git -C "$ROOT" commit -qm update --allow-empty
 remote_rev=$(git -C "$ROOT" rev-parse HEAD)
 restore_revision
 [[ $(git -C "$ROOT" rev-parse HEAD) == "$local_rev" ]]
+git -C "$ROOT" switch -qc other "$remote_rev"
+if restore_revision; then exit 1; fi
+[[ $(git -C "$ROOT" rev-parse HEAD) == "$remote_rev" ]]
 echo DEPLOY_CHECK_PASS

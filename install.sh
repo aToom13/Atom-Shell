@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=scripts/lib/common.sh
 source "$ROOT/scripts/lib/common.sh"
+# shellcheck source=scripts/lib/deploy.sh
 source "$ROOT/scripts/lib/deploy.sh"
 # shellcheck source=scripts/install-packages.sh
 source "$ROOT/scripts/install-packages.sh"
