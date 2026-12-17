@@ -169,6 +169,39 @@ assert.equal(readResult('[{"id":"h:1","title":"sample","kind":"text"}]', "list")
 assert.equal(readResult('{"pinned":false}', "preview").pinned,false);
 '''))
 
+cases.append((methods("utils/Strings.qml", ["testRegexList"]), r'''
+root._regexCache={};
+assert.equal(testRegexList(["^[$","app.desktop"],"app.desktop"),true);
+assert.equal(testRegexList(["^[$"],"other"),false);
+assert.equal(testRegexList(["^app[0-9]+$"],"app7"),true);
+'''))
+cases.append((methods("modules/nexus/pages/DisplayPage.qml", ["acceptState", "nudge"]), r'''
+Object.assign(root,{busy:false, draft:[], transaction:{phase:"idle"}, pending:false, selectedName:"keep"});
+nudge("removed",1,1);
+assert.equal(root.selectedName,"keep");
+acceptState({phase:"pending"});
+assert.equal(root.transaction.phase,"idle");
+assert(root.error);
+acceptState({phase:"pending",token:"test",deadline:100});
+assert.equal(root.transaction.phase,"pending");
+'''))
+cases.append((methods("modules/nexus/Pages.qml", ["loadPage"]), r'''
+let calls=[],removed=0;
+Object.assign(root,{loadRevision:0,currentItem:null,container:{},nState:{currentPageIdx:0},
+ PageRegistry:{shortcutsPageIndex:8},Component:{Ready:1},
+ PageCompRegistry:{pageComps:[],placeholderComp:{incubateObject(){
+   const inc={status:0,object:{anchors:{},destroy(){removed++;}}};
+   calls.push(inc);return inc;
+ }}}});
+loadPage(0);
+root.nState.currentPageIdx=1;
+loadPage(1);
+calls[1].onStatusChanged(1);
+calls[0].onStatusChanged(1);
+assert.equal(root.currentItem,calls[1].object);
+assert.equal(removed,1);
+'''))
+
 runner = r'''
 const vm=require("node:vm"), assert=require("node:assert/strict");
 for(const [source,test] of CASES) {

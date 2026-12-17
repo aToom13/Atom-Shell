@@ -10,11 +10,15 @@ Singleton {
         for (const filter of filterList) {
             if (regexChecker.test(filter)) {
                 let re = _regexCache[filter];
-                if (!re) {
-                    re = new RegExp(filter);
+                if (re === undefined) {
+                    try {
+                        re = new RegExp(filter);
+                    } catch (error) {
+                        re = null;
+                    }
                     _regexCache[filter] = re;
                 }
-                if (re.test(target))
+                if (re?.test(target))
                     return true;
             } else {
                 if (filter === target)

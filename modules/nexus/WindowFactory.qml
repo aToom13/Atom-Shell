@@ -92,10 +92,10 @@ Singleton {
             minimumSize.width: contentItem.Tokens.sizes.nexus.minWidth
             minimumSize.height: contentItem.Tokens.sizes.nexus.minHeight
 
-            contentItem.Config.screen: screen.name
-            contentItem.Tokens.screen: screen.name
+            contentItem.Config.screen: screen?.name ?? ""
+            contentItem.Tokens.screen: screen?.name ?? ""
 
-            title: qsTr("Nexus — %1").arg(PageRegistry.pages[nexus.nState.currentPageIdx].label)
+            title: qsTr("Nexus — %1").arg(PageRegistry.pages[nexus.nState.currentPageIdx]?.label ?? qsTr("Settings"))
 
             Nexus {
                 id: nexus

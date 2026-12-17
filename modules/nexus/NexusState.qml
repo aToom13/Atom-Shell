@@ -32,6 +32,8 @@ QtObject {
     }
 
     function closeSubPage(): void {
+        if (!subPageIdxStack.length)
+            return;
         subPageClosed();
         subPageIdxStack.pop();
     }

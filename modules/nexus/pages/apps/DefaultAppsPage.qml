@@ -21,7 +21,7 @@ PageBase {
     property var candidateIds: []
     property string candidateKey
     property bool showAllApps: false
-    readonly property bool busy: listing.running || writer.running
+    readonly property bool busy: listing.running || writer.running || choices.running
     readonly property list<string> helper: ["python3", Paths.toLocalFile(Qt.resolvedUrl("../../../../utils/default_apps.py"))]
     title: qsTr("Default applications")
     isSubPage: true
@@ -29,8 +29,12 @@ PageBase {
     StackView.onActivated: { if (!listing.running) listing.running = true; }
     onSelectedKeyChanged: {
         showAllApps = false;
+        search.clear();
+        candidateIds = [];
+        errorText = "";
         refreshCandidates();
-        if (selectedKey) Qt.callLater(() => root.flickable.contentY = root.flickable.contentHeight);
+        if (selectedKey) Qt.callLater(() => root.flickable.contentY = Math.max(-root.flickable.topMargin,
+                root.flickable.contentHeight + root.flickable.bottomMargin - root.flickable.height));
     }
 
     function refreshCandidates(): void {
@@ -50,16 +54,21 @@ PageBase {
 
     property Process choiceProcess: Process {
         id: choices
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try { root.candidateIds = JSON.parse(text); }
-                catch (error) { root.errorText = qsTr("Could not read default applications"); }
-            }
-        }
+        stdout: StdioCollector { id: choiceOutput }
         stderr: StdioCollector { id: choiceError }
         onExited: code => {
-            if (code) root.errorText = choiceError.text.trim();
-            if (root.candidateKey !== root.selectedKey) root.refreshCandidates();
+            if (root.candidateKey !== root.selectedKey) {
+                root.refreshCandidates();
+                return;
+            }
+            try {
+                const ids = code === 0 ? JSON.parse(choiceOutput.text) : null;
+                if (!Array.isArray(ids) || !ids.every(id => typeof id === "string")) throw new Error();
+                root.candidateIds = ids;
+            } catch (error) {
+                root.candidateIds = [];
+                root.errorText = choiceError.text.trim() || qsTr("Could not read default applications");
+            }
         }
     }
 
@@ -70,15 +79,24 @@ PageBase {
     property Process listProcess: Process {
         id: listing
         command: [...root.helper, "list"]
-        stdout: StdioCollector { onStreamFinished: { try { root.associations = JSON.parse(text); } catch (error) { root.errorText = qsTr("Could not read default applications"); } } }
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const items = JSON.parse(text);
+                    if (!Array.isArray(items) || !items.every(item => item && typeof item.key === "string"
+                            && (item.command === undefined || Array.isArray(item.command)))) throw new Error();
+                    root.associations = items;
+                } catch (error) { root.errorText = qsTr("Could not read default applications"); }
+            }
+        }
         stderr: StdioCollector { id: listError }
-        onExited: code => { if (code) root.errorText = listError.text.trim(); }
+        onExited: code => { if (code) root.errorText = listError.text.trim() || qsTr("Could not read default applications"); }
     }
     property Process writeProcess: Process {
         id: writer
         stderr: StdioCollector { id: writeError }
         onExited: code => {
-            if (code) root.errorText = writeError.text.trim();
+            if (code) root.errorText = writeError.text.trim() || qsTr("Could not set the default application");
             else { root.errorText = ""; root.selectedKey = ""; listing.running = true; }
         }
     }
@@ -145,6 +163,7 @@ PageBase {
                         id: appItem
                         required property DesktopEntry modelData
                         anchors.fill: undefined
+                        disabled: root.busy
                         width: apps.width
                         implicitHeight: label.implicitHeight + Tokens.padding.medium * 2
                         onClicked: {

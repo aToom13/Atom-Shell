@@ -47,6 +47,7 @@ PageBase {
     }
 
     function nudge(name: string, dx: int, dy: int): void {
+        if (busy || !draft.some(m => m.name === name)) return;
         selectedName = name;
         edit({x:selected.x+dx, y:selected.y+dy});
         Qt.callLater(() => {
@@ -63,18 +64,28 @@ PageBase {
     }
 
     function poll(): void {
-        if (!stateProc.running) stateProc.running = true;
+        if (!stateProc.running && !action.running) {
+            stateProc.obsolete = false;
+            stateProc.running = true;
+        }
     }
 
     function act(command: string): void {
         if (action.running) return;
+        stateProc.obsolete = true;
         error = "";
         action.command = [...helper, command, command === "preview" ? JSON.stringify(DisplayLayout.payload(draft)) : transaction.token];
         action.running = true;
     }
 
     function acceptState(value: var): void {
+        if (!value || !["idle", "applying", "pending", "saved", "reverted", "error"].includes(value.phase)
+                || (value.phase === "pending" && (!value.token || !Number.isFinite(value.deadline)))) {
+            error = qsTr("Ekran denemesinin durumu okunamadı.");
+            return;
+        }
         const wasBusy = pending || transaction.phase === "applying";
+        clock = Date.now() / 1000;
         transaction = value;
         if (wasBusy && !pending && value.phase !== "applying") {
             draft = [];
@@ -118,7 +129,9 @@ PageBase {
 
     property Timer refreshTimer: Timer { id: refreshDelay; interval: 300; onTriggered: root.refresh() }
     property Timer pollTimer: Timer {
-        interval: 1000; running: true; repeat: true
+        interval: root.pending || root.transaction.phase === "applying" ? 1000 : 10000
+        running: root.visible
+        repeat: true
         onTriggered: { root.clock = Date.now()/1000; root.poll(); }
     }
 
@@ -144,9 +157,11 @@ PageBase {
 
     property Process stateProcess: Process {
         id: stateProc
+        property bool obsolete
         command: [...root.helper, "status"]
         stdout: StdioCollector {
             onStreamFinished: {
+                if (action.running || stateProc.obsolete) return;
                 try { root.acceptState(JSON.parse(text)); }
                 catch (e) { root.error = qsTr("Ekran denemesinin durumu okunamadı."); }
             }
@@ -165,7 +180,7 @@ PageBase {
             }
         }
         stderr: StdioCollector { onStreamFinished: if (text.trim()) root.error = text.trim() }
-        onExited: root.refreshDelay.restart()
+        onExited: refreshDelay.restart()
     }
 
     property Process wirelessProcess: Process {
@@ -447,6 +462,7 @@ PageBase {
                             currentIndex: root.resolutions.indexOf(root.resolution)
                             Accessible.name: qsTr("Çözünürlük")
                             onActivated: {
+                                if (!root.selected || currentIndex < 0) return;
                                 const mode = root.selected.availableModes.find(v => v.startsWith(currentText+"@") && Math.abs(DisplayLayout.modeParts(v).hz-DisplayLayout.modeParts(root.selected.mode).hz)<0.06) || root.selected.availableModes.find(v => v.startsWith(currentText+"@"));
                                 if (mode) root.edit({mode});
                             }

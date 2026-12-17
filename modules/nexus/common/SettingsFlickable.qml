@@ -11,13 +11,14 @@ Flickable {
     maximumFlickVelocity: 3000
 
     ScrollBar.vertical: ScrollBar {
+        id: scrollBar
         minimumSize: 0.05
         contentItem: Rectangle {
             implicitWidth: Tokens.padding.extraSmall
             implicitHeight: Tokens.padding.extraLarge
             radius: width / 2
             color: Colours.palette.m3secondary
-            opacity: parent.active ? 0.7 : 0
+            opacity: scrollBar.active ? 0.7 : 0
         }
     }
 }

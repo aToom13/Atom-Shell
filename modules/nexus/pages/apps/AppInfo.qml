@@ -18,7 +18,7 @@ PageBase {
     property Process editProcess: Process {
         id: editor
         stderr: StdioCollector { id: editError }
-        onExited: code => { if (code) root.errorText = editError.text.trim(); }
+        onExited: code => { if (code) root.errorText = editError.text.trim() || qsTr("Could not edit desktop entry"); }
     }
 
     readonly property DesktopEntry app: nState.selectedApp
@@ -30,7 +30,7 @@ PageBase {
     }
 
     function matchedByRegex(filterList: list<string>, id: string): bool {
-        return filterList.some(f => isRegexEntry(f) && new RegExp(f).test(id));
+        return Strings.testRegexList(filterList.filter(f => isRegexEntry(f)), id);
     }
 
     onAppChanged: {
@@ -125,9 +125,10 @@ PageBase {
             first: true
             text: qsTr("Favourite")
             subtext: root.favouriteByRegex ? qsTr("Matched by a regex in favouriteApps — edit the config file to change") : qsTr("Pin to the top of the launcher")
-            enabled: !root.favouriteByRegex
+            enabled: !!root.app && !root.favouriteByRegex
             checked: root.app && Strings.testRegexList(GlobalConfig.launcher.favouriteApps, root.app.id)
             onToggled: {
+                if (!root.app) return;
                 const apps = GlobalConfig.launcher.favouriteApps;
                 GlobalConfig.launcher.favouriteApps = checked ? [...apps, root.app.id] : apps.filter(a => a !== root.app.id);
             }
@@ -137,9 +138,10 @@ PageBase {
             last: true
             text: qsTr("Hidden")
             subtext: root.hiddenByRegex ? qsTr("Matched by a regex in hiddenApps — edit the config file to change") : qsTr("Hide from the launcher")
-            enabled: !root.hiddenByRegex
+            enabled: !!root.app && !root.hiddenByRegex
             checked: root.app && Strings.testRegexList(GlobalConfig.launcher.hiddenApps, root.app.id)
             onToggled: {
+                if (!root.app) return;
                 const apps = GlobalConfig.launcher.hiddenApps;
                 GlobalConfig.launcher.hiddenApps = checked ? [...apps, root.app.id] : apps.filter(a => a !== root.app.id);
             }

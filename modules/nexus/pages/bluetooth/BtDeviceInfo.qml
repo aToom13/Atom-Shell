@@ -96,12 +96,12 @@ PageBase {
 
                 inactiveColour: Colours.palette.m3primaryContainer
                 inactiveOnColour: Colours.palette.m3onPrimaryContainer
-                stateLayer.disabled: root.loading
+                stateLayer.disabled: root.loading || !root.device
 
                 implicitWidth: connectBtnContent.implicitWidth + Tokens.padding.extraLarge * 2
                 implicitHeight: connectBtnContent.implicitHeight + Tokens.padding.medium * 2
 
-                onClicked: root.device.connected = !root.connected
+                onClicked: if (root.device && !root.loading) root.device.connected = !root.connected
 
                 AnimLoader {
                     id: connectBtnContent
@@ -221,7 +221,7 @@ PageBase {
 
                     sourceComponent: StyledProgressBar {
                         implicitHeight: Tokens.padding.medium
-                        value: root.device.battery
+                        value: root.device?.battery ?? 0
                     }
                 }
             }

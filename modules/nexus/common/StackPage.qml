@@ -18,7 +18,7 @@ StackView {
                 nState
             }, immediate ? StackView.Immediate : StackView.PushTransition);
         } else {
-            console.warn(logCat, "Attempted to open invalid sub-page index", idx);
+            console.warn("Attempted to open invalid sub-page index", idx);
             nState.closeSubPage();
         }
     }

@@ -66,6 +66,7 @@ PageBase {
     }
 
     function showUsbDetail(device: var): void {
+        if (usbDetailProc.running || !device) return;
         selectedUsb = `${device.bus}:${device.device}`;
         usbDetail = qsTr("Reading device information…");
         usbDetailProc.command = [`${Paths.home}/.config/hypr/scripts/device-discovery.sh`, "usb-detail", device.bus, device.device];
@@ -120,8 +121,11 @@ PageBase {
 
     property Process usbDetailProcess: Process {
         id: usbDetailProc
-        stdout: StdioCollector { onStreamFinished: root.usbDetail = text.trim() }
-        stderr: StdioCollector { onStreamFinished: if (text.trim()) root.usbDetail = text.trim() }
+        stdout: StdioCollector { id: usbOutput }
+        stderr: StdioCollector { id: usbError }
+        onExited: code => {
+            root.usbDetail = (code === 0 ? usbOutput.text : usbError.text).trim() || qsTr("Could not read device information");
+        }
     }
 
     property Process adapterInfoProcess: Process {
@@ -531,7 +535,7 @@ PageBase {
                 implicitHeight: usbLayout.implicitHeight + Tokens.padding.medium * 2
                 color: root.selectedUsb === `${modelData.bus}:${modelData.device}` ? Colours.layer(Colours.palette.m3primaryContainer, 2) : Colours.tPalette.m3surfaceContainer
 
-                StateLayer { onClicked: root.showUsbDetail(modelData) }
+                StateLayer { disabled: usbDetailProc.running; onClicked: root.showUsbDetail(modelData) }
 
                 RowLayout {
                     id: usbLayout
