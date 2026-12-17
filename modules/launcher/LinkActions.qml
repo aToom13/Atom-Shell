@@ -8,7 +8,7 @@ Item {
 
     required property string input
     readonly property string url: urlFor(input)
-    readonly property string helper: Qt.resolvedUrl("../../utils/launcher_download.py").toString().replace("file://", "")
+    readonly property string helper: Quickshell.shellPath("utils/launcher_download.py")
 
     property string mode
     property string loadedUrl

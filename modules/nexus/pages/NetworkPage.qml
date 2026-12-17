@@ -137,7 +137,7 @@ PageBase {
 
     property Process statusProcess: Process {
         id: statusProc
-        command: [`${Paths.home}/.config/hypr/scripts/network-diagnostics.sh`, "status"]
+        command: [`${Paths.configHome}/hypr/scripts/network-diagnostics.sh`, "status"]
         stdout: StdioCollector { onStreamFinished: root.parseStatus(text) }
     }
 
@@ -182,7 +182,7 @@ PageBase {
 
     property Process diagnosticProcess: Process {
         id: diagnosticProc
-        command: [`${Paths.home}/.config/hypr/scripts/network-diagnostics.sh`, "diagnose"]
+        command: [`${Paths.configHome}/hypr/scripts/network-diagnostics.sh`, "diagnose"]
         stdout: StdioCollector { onStreamFinished: root.diagnosticResult = text.trim() }
         stderr: StdioCollector { onStreamFinished: if (text.trim()) root.diagnosticResult = text.trim() }
         onExited: root.diagnosing = false

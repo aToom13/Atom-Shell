@@ -42,7 +42,7 @@ StyledListView {
     }
 
     property Process shortcutListProcess: Process {
-        command: ["python3", `${Paths.home}/.config/quickshell/caelestia/utils/builtin_shortcuts.py`, "list"]
+        command: ["python3", Quickshell.shellPath("utils/builtin_shortcuts.py"), "list"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try { root.shortcutBindings = JSON.parse(text); }
@@ -52,7 +52,7 @@ StyledListView {
     }
 
     property Process customShortcutListProcess: Process {
-        command: [`${Paths.home}/.config/hypr/scripts/manage-shortcut.sh`, "list"]
+        command: [`${Paths.configHome}/hypr/scripts/manage-shortcut.sh`, "list"]
         stdout: StdioCollector {
             onStreamFinished: root.customShortcuts = text.trim().split("\n").filter(line => line).map(line => {
                 const fields = line.split("\t");

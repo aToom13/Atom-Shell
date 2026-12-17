@@ -39,7 +39,7 @@ Singleton {
             || state.osd || !!ShellState.componentsForActive()?.panels?.popouts?.hasCurrent);
     }
     readonly property bool busy: worker.running
-    readonly property string helper: Qt.resolvedUrl("../utils/game_profiles.py").toString().replace("file://", "")
+    readonly property string helper: Quickshell.shellPath("utils/game_profiles.py")
 
     function run(action, argument): void {
         if (busy)

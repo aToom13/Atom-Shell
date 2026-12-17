@@ -47,7 +47,7 @@ Singleton {
     property bool enablingAfterInhibitor: false
     property bool stoppingInhibitor: false
     property bool reloadPending: false
-    readonly property string helper: Qt.resolvedUrl("../utils/game_mode.py").toString().replace("file://", "")
+    readonly property string helper: Quickshell.shellPath("utils/game_mode.py")
 
     function run(action, argument): void {
         if (worker.running)

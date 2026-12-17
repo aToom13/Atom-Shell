@@ -60,7 +60,7 @@ PageBase {
         if (!selectedBuiltin || builtinSaving || (!reset && builtinConflict)) return;
         builtinSaving = true;
         builtinError = "";
-        builtinAction.command = ["python3", `${Paths.home}/.config/quickshell/caelestia/utils/builtin_shortcuts.py`, reset ? "reset" : "set", selectedBuiltin.original];
+        builtinAction.command = ["python3", Quickshell.shellPath("utils/builtin_shortcuts.py"), reset ? "reset" : "set", selectedBuiltin.original];
         if (!reset) builtinAction.command = [...builtinAction.command, builtinKey.text.trim()];
         builtinAction.running = true;
     }
@@ -134,7 +134,7 @@ PageBase {
         if (customActionRunning || !shortcutKey.text.trim() || !shortcutDescription.text.trim() || !shortcutCommand.text.trim())
             return;
         customActionRunning = true;
-        customAction.command = [`${Paths.home}/.config/hypr/scripts/manage-shortcut.sh`, "upsert", editingId, shortcutKey.text.trim(), shortcutDescription.text.trim(), shortcutCommand.text.trim()];
+        customAction.command = [`${Paths.configHome}/hypr/scripts/manage-shortcut.sh`, "upsert", editingId, shortcutKey.text.trim(), shortcutDescription.text.trim(), shortcutCommand.text.trim()];
         customAction.running = true;
     }
 
@@ -142,7 +142,7 @@ PageBase {
         if (customActionRunning)
             return;
         customActionRunning = true;
-        customAction.command = [`${Paths.home}/.config/hypr/scripts/manage-shortcut.sh`, "delete", id];
+        customAction.command = [`${Paths.configHome}/hypr/scripts/manage-shortcut.sh`, "delete", id];
         customAction.running = true;
     }
 
@@ -174,7 +174,7 @@ PageBase {
 
     property Process builtinListProcess: Process {
         id: builtinListProc
-        command: ["python3", `${Paths.home}/.config/quickshell/caelestia/utils/builtin_shortcuts.py`, "list"]
+        command: ["python3", Quickshell.shellPath("utils/builtin_shortcuts.py"), "list"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try { root.builtinShortcuts = JSON.parse(text); }
@@ -201,7 +201,7 @@ PageBase {
 
     property Process customListProcess: Process {
         id: customListProc
-        command: [`${Paths.home}/.config/hypr/scripts/manage-shortcut.sh`, "list"]
+        command: [`${Paths.configHome}/hypr/scripts/manage-shortcut.sh`, "list"]
         stdout: StdioCollector { onStreamFinished: root.customShortcuts = root.parseCustom(text) }
     }
 

@@ -30,7 +30,7 @@ Singleton {
     readonly property bool keepAwake: focusActive && !!state.settings.keepAwake
     readonly property real liveDelta: active?.status === "running" ? Math.min(10, Math.max(0, now - (state.now ?? now))) : 0
     readonly property real phaseSeconds: (active?.phase_seconds ?? 0) + liveDelta
-    readonly property string helper: Qt.resolvedUrl("../utils/work_sessions.py").toString().replace("file://", "")
+    readonly property string helper: Quickshell.shellPath("utils/work_sessions.py")
 
     signal noteSaved(string noteId, string body)
 

@@ -1,6 +1,7 @@
-local home   = os.getenv("HOME")
-local hypr   = home .. "/.config/hypr"
-package.path = package.path .. ";" .. home .. "/.config/caelestia/?.lua"
+local configHome = os.getenv("XDG_CONFIG_HOME")
+if not configHome or configHome == "" then configHome = os.getenv("HOME") .. "/.config" end
+local hypr   = configHome .. "/hypr"
+package.path = package.path .. ";" .. configHome .. "/caelestia/?.lua"
 
 -- HyprPM only needs plugin permission; granting it here prevents a prompt on
 -- every login while keeping all other compositor permissions untouched.
@@ -45,7 +46,7 @@ end
 maybe_copy(hypr .. "/scheme/default.lua", hypr .. "/scheme/current.lua")
 
 -- User variables
-maybe_create(home .. "/.config/caelestia/hypr-vars.lua", "return {}\n")
+maybe_create(configHome .. "/caelestia/hypr-vars.lua", "return {}\n")
 local overrides = require("hypr-vars")
 if type(overrides) == "table" then
     local vars = require("variables")
@@ -64,7 +65,7 @@ hl.monitor({
 
 -- Persistent per-output overrides written by Nexus > Display.  A plain TSV
 -- keeps the settings inspectable and avoids coupling the UI to Lua syntax.
-local monitor_overrides = home .. "/.config/caelestia/monitor-overrides.tsv"
+local monitor_overrides = configHome .. "/caelestia/monitor-overrides.tsv"
 local monitor_file = io.open(monitor_overrides, "r")
 if monitor_file then
     for line in monitor_file:lines() do
@@ -103,7 +104,7 @@ require("hyprland.keybinds")
 require("custom-shortcuts")
 
 -- User configs
-maybe_create(home .. "/.config/caelestia/hypr-user.lua")
+maybe_create(configHome .. "/caelestia/hypr-user.lua")
 require("hypr-user")
 
 -- Simple plugin controls managed by Nexus. Loaded after advanced user settings
@@ -114,6 +115,6 @@ require("plugin-settings")
 require("hyprland-gui")
 
 -- Keyboard layouts managed by Nexus, applied to the active Hyprland session.
-maybe_create(home .. "/.config/caelestia/keyboard-overrides.lua")
+maybe_create(configHome .. "/caelestia/keyboard-overrides.lua")
 require("keyboard-overrides")
 keybind_editor.finish()

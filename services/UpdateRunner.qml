@@ -19,7 +19,7 @@ Singleton {
         secretInput = false;
         activeUnit = "atomshell-updates-" + Date.now();
         worker.command = ["systemd-run", "--user", "--collect", "--wait", "--pipe", "--unit=" + activeUnit,
-            "python3", Qt.resolvedUrl("../utils/update_session.py").toString().replace("file://", ""), "run", JSON.stringify(items)];
+            "python3", Quickshell.shellPath("utils/update_session.py"), "run", JSON.stringify(items)];
         worker.running = true;
     }
 

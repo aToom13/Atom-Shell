@@ -83,7 +83,8 @@ assert(seen=="CTRL + SUPER + Y" and nexusKeybinds["super+t"]==nil)
 editor.finish()
 assert(hl.bind==original)
 '''
-subprocess.run(['lua', '-', str(Path.home()/'.config/caelestia/keybind-editor.lua')], input=lua, text=True, check=True)
+editor = SHELL / 'config/caelestia/keybind-editor.lua'
+subprocess.run(['lua', '-', str(editor if editor.exists() else backend.DIRECTORY / 'keybind-editor.lua')], input=lua, text=True, check=True)
 
 javascript = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
@@ -121,6 +122,9 @@ assert(context.bindingCandidates(['F10 · Konuşmadan yazıya'], [{original:'XF8
 assert.deepStrictEqual(keys('f11'), ['F11 · Ekrandan yazı kopyala']);
 assert.deepStrictEqual(keys('f12').sort(), ['Super + Alt + F12', 'F12 · Yıldız'].sort());
 const launcher = fs.readFileSync(root + '/modules/launcher/AppList.qml', 'utf8');
+const links = fs.readFileSync(root + '/modules/launcher/LinkActions.qml', 'utf8');
+const urlBody = links.match(/function urlFor\(input: string\): string \{([\s\S]*?)\n    \}/)[1];
+context.linkActions = {urlFor: vm.runInContext('(input) => {' + urlBody + '}', context)};
 let opened;
 Object.assign(context, {ShortcutSearch: context, shortcutGroups: groups, GlobalConfig: {launcher: {actionPrefix: '>'}},
     PageRegistry: {shortcutsPageIndex: 8}, WindowFactory: {create: (_, props) => opened = props}});
@@ -132,6 +136,7 @@ assert.strictEqual(context.stateForText('>shortcuts'), 'shortcuts');
 assert.strictEqual(context.stateForText('>shortcuts pencere'), 'shortcuts');
 assert.strictEqual(context.stateForText('>shortcutsXYZ'), 'actions');
 assert.strictEqual(context.stateForText('terminal'), 'apps');
+assert.strictEqual(context.stateForText('https://example.org'), 'links');
 const results = context.shortcutResults('>shortcuts pencereyi küçült');
 assert.strictEqual(results.length, 1);
 assert.strictEqual(results[0].name, 'Super + Alt + arrows');

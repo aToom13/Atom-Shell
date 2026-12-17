@@ -1,7 +1,9 @@
+local configHome = os.getenv("XDG_CONFIG_HOME")
+if not configHome or configHome == "" then configHome = os.getenv("HOME") .. "/.config" end
 -- Keep dispatchers, Lua callbacks and flags intact when changing a shortcut.
 local M = {}
 local bind, unbind = hl.bind, hl.unbind
-local path = os.getenv("HOME") .. "/.config/caelestia/keybind-overrides.lua"
+local path = configHome .. "/caelestia/keybind-overrides.lua"
 local loader = loadfile(path)
 local overrides = loader and loader() or {}
 

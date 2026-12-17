@@ -69,7 +69,7 @@ PageBase {
         if (usbDetailProc.running || !device) return;
         selectedUsb = `${device.bus}:${device.device}`;
         usbDetail = qsTr("Reading device information…");
-        usbDetailProc.command = [`${Paths.home}/.config/hypr/scripts/device-discovery.sh`, "usb-detail", device.bus, device.device];
+        usbDetailProc.command = [`${Paths.configHome}/hypr/scripts/device-discovery.sh`, "usb-detail", device.bus, device.device];
         usbDetailProc.running = true;
     }
 
@@ -89,7 +89,7 @@ PageBase {
         kdeActionBusy = true;
         kdeActionTitle = title;
         kdeActionStatus = qsTr("Working…");
-        kdeActionProc.command = [`${Paths.home}/.config/hypr/scripts/kdeconnect-action.sh`, action, deviceId];
+        kdeActionProc.command = [`${Paths.configHome}/hypr/scripts/kdeconnect-action.sh`, action, deviceId];
         kdeActionProc.running = true;
     }
 
@@ -115,7 +115,7 @@ PageBase {
 
     property Process usbProcess: Process {
         id: usbProc
-        command: [`${Paths.home}/.config/hypr/scripts/device-discovery.sh`, "usb"]
+        command: [`${Paths.configHome}/hypr/scripts/device-discovery.sh`, "usb"]
         stdout: StdioCollector { onStreamFinished: root.usbDevices = root.parseUsb(text) }
     }
 
@@ -331,7 +331,7 @@ PageBase {
                     icon: "download"
                     text: qsTr("Install SSHFS")
                     type: ButtonBase.Filled
-                    onClicked: Quickshell.execDetached([`${Paths.home}/.config/hypr/scripts/kdeconnect-action.sh`, "install-sshfs", root.kdeDevices[0]?.id ?? "local"])
+                    onClicked: Quickshell.execDetached([`${Paths.configHome}/hypr/scripts/kdeconnect-action.sh`, "install-sshfs", root.kdeDevices[0]?.id ?? "local"])
                 }
             }
         }
