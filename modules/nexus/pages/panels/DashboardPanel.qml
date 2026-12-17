@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import qs.modules.nexus.common
+import qs.services
 
 PageBase {
     id: root
@@ -63,10 +64,17 @@ PageBase {
         }
 
         ToggleRow {
-            last: true
             text: qsTr("Weather")
             checked: Config.dashboard.showWeather
             onToggled: GlobalConfig.dashboard.showWeather = checked
+        }
+
+        ToggleRow {
+            last: true
+            text: I18n.isTurkish ? "Çalışma" : "Work"
+            checked: WorkService.showWorkTab
+            disabled: !WorkService.ready
+            onToggled: WorkService.setOption("showWorkTab", checked)
         }
 
         // Performance widgets

@@ -12,7 +12,7 @@ import uuid
 
 
 DEFAULTS = {"muteNotifications": True, "muteToasts": True, "keepAwake": False,
-            "remindersBypass": True}
+            "remindersBypass": True, "showWorkTab": True}
 
 
 def text(value, limit=200):

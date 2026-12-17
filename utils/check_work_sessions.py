@@ -64,11 +64,14 @@ def run():
         invalid("note", id="bad", session="missing", body="hello")
         invalid("note", id="bad", session=sid, body="x" * 10001)
         request("rename", session=sid, title="Java sınavı")
-        request("settings", settings={"keepAwake": True})
+        assert state["settings"]["showWorkTab"]
+        request("settings", settings={"keepAwake": True, "showWorkTab": False})
         j.db.close()
         j = Journal(path, j.now, j.mono)
         state = request()
         assert state["settings"]["keepAwake"]
+        assert not state["settings"]["showWorkTab"]
+        assert request("settings", settings={"showWorkTab": True})["settings"]["showWorkTab"]
         assert state["sessions"][0]["title"] == "Java sınavı"
         assert state["sessions"][0]["notes"][0]["body"] == "Düzenlendi"
 

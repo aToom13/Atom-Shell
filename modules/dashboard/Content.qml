@@ -8,6 +8,7 @@ import Caelestia
 import Caelestia.Config
 import qs.components
 import qs.components.filedialog
+import qs.services
 
 Item {
     id: root
@@ -51,11 +52,16 @@ Item {
                 component: workComponent,
                 key: "work",
                 iconName: "work_history",
-                text: "Çalışma",
-                enabled: true
+                text: I18n.isTurkish ? "Çalışma" : "Work",
+                enabled: WorkService.showWorkTab
             }
         ];
         return allTabs.filter(tab => tab.enabled);
+    }
+
+    onDashboardTabsChanged: {
+        if (screenState && screenState.dashboardTab >= dashboardTabs.length)
+            screenState.dashboardTab = 0;
     }
 
     readonly property real nonAnimWidth: view.implicitWidth + viewWrapper.anchors.margins * 2

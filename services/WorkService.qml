@@ -24,6 +24,7 @@ Singleton {
     property var displayedEvents: new Set()
     readonly property bool busy: (!!current && current.action !== "sync" && current.action !== "ack") || queue.some(p => p.action !== "sync" && p.action !== "ack")
     readonly property var active: state.active
+    readonly property bool showWorkTab: state.settings.showWorkTab ?? true
     readonly property bool focusActive: !!active && active.status === "running" && active.phase === "work"
     readonly property bool muteNotifications: focusActive && !!state.settings.muteNotifications
     readonly property bool muteToasts: focusActive && !!state.settings.muteToasts
