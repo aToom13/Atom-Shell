@@ -219,6 +219,7 @@ PageBase {
                 StyledTextField { id: search; Layout.fillWidth: true; placeholderText: qsTr("Search apps"); leadingIcon: "search" }
                     VerticalFadeListView {
                         id: apps
+                        SettingsScroll { view: apps }
                         Layout.fillWidth: true
                         Layout.preferredHeight: 240
                         clip: true

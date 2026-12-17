@@ -257,6 +257,7 @@ PageBase {
             }
             contentItem: ListView {
                 id: list
+                SettingsScroll { view: list }
                 clip: true
                 model: control.popup.visible ? control.delegateModel : null
                 currentIndex: control.highlightedIndex

@@ -61,6 +61,7 @@ PageBase {
 
         ListView {
             id: list
+            SettingsScroll { view: list }
             objectName: "appsList"
 
             Layout.fillWidth: true

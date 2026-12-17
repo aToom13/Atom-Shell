@@ -246,6 +246,8 @@ PageBase {
             text: root.updating ? qsTr("Updating…") : UpdateRunner.result === 0 ? qsTr("Updates completed") : qsTr("Update stopped (code %1)").arg(UpdateRunner.result)
         }
         ScrollView {
+            id: updateLog
+            property SettingsScroll scrollHandler: SettingsScroll { view: updateLog.contentItem as Flickable }
             Layout.fillWidth: true
             Layout.preferredHeight: 260
             visible: root.updating || UpdateRunner.output !== ""
@@ -316,6 +318,7 @@ PageBase {
 
         VerticalFadeListView {
             id: updatesList
+            SettingsScroll { view: updatesList }
 
             Layout.fillWidth: true
             Layout.topMargin: Tokens.spacing.large

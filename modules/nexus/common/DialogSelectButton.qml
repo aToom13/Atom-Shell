@@ -32,6 +32,8 @@ DialogRowButton {
 
     content: Component {
         VerticalFadeListView {
+            id: optionsList
+            SettingsScroll { view: optionsList }
             spacing: 0
             topMargin: Tokens.padding.large
             bottomMargin: Tokens.padding.large

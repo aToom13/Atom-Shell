@@ -4,6 +4,8 @@ import Caelestia.Config
 import qs.services
 
 Flickable {
+    id: pageView
+    SettingsScroll { view: pageView }
     // Keep long settings pages clipped without an offscreen mask texture.
     clip: true
     flickableDirection: Flickable.VerticalFlick
