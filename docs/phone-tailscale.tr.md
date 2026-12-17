@@ -2,7 +2,9 @@
 
 [English](phone-tailscale.md) | **Türkçe**
 
-Atom Shell, Android akıllı telefonunuz ile masaüstünüz arasında hem ev ağında hem de dışarıdayken kesintisiz ve güvenli bir çift yönlü bağlantı köprüsü kurar.
+Atom Shell, KDE Connect ve TeleApp kullanır. ADB kontrolleri için `TELEAPP_DIR` değişkenini `teleapp/panel_cli.py` dosyasını içeren proje köküne ayarlayabilirsiniz. Aksi halde `phone-control` sırasıyla `$XDG_DATA_HOME/teleapp` (varsayılan `~/.local/share/teleapp`), `~/Projeler/TeleApp` ve Python ortamına bakar. `python3` yerine başka bir yorumlayıcı için `TELEAPP_PYTHON` kullanabilirsiniz.
+
+Otomatik bağlantı sırasıyla USB, yerel Wi-Fi ve Tailscale yollarını dener. Yansıtma yeniden bağlanırken elle seçtiğiniz yolu korur. Tam kurulum, depolarda varsa ADB ve scrcpy paketlerini ister. TeleApp ayrı kurulur.
 
 ---
 
