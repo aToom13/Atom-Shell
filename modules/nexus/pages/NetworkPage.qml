@@ -165,6 +165,7 @@ PageBase {
         stderr: StdioCollector { id: forgetError }
         onExited: code => {
             Toaster.toast(code === 0 ? qsTr("Saved network removed") : qsTr("Network error"), (code === 0 ? forgetOutput.text : forgetError.text).trim() || qsTr("Connection profile updated"), code === 0 ? "delete" : "error");
+            if (code === 0) Nmcli.loadSavedConnections(null);
             root.refreshStatus();
         }
     }
@@ -266,7 +267,7 @@ PageBase {
         }
 
         ConnectedRect {
-            visible: root.activeType === "wifi" && (CaptivePortal.checking || CaptivePortal.available)
+            visible: CaptivePortal.connected
             Layout.topMargin: Tokens.spacing.medium
             implicitHeight: portalLayout.implicitHeight + Tokens.padding.large * 2
 
@@ -278,8 +279,7 @@ PageBase {
                 spacing: Tokens.spacing.large
 
                 MaterialIcon {
-                    text: CaptivePortal.available ? "wifi_tethering" : "sync"
-                    animate: CaptivePortal.checking && !CaptivePortal.available
+                    text: "wifi_tethering"
                     fontStyle: Tokens.font.icon.extraLarge
                     color: Colours.palette.m3primary
                 }
@@ -289,13 +289,13 @@ PageBase {
                     spacing: 0
 
                     StyledText {
-                        text: CaptivePortal.available ? qsTr("Sign in required") : qsTr("Checking sign-in status")
+                        text: CaptivePortal.available ? qsTr("Sign in required") : qsTr("Wi-Fi sign-in")
                         font: Tokens.font.title.small
                     }
 
                     StyledText {
                         Layout.fillWidth: true
-                        text: CaptivePortal.available ? qsTr("This Wi-Fi connection has no full internet access yet.") : qsTr("Looking for this network’s captive portal.")
+                        text: root.activeType === "ethernet" ? qsTr("Your browser may use the wired connection instead of Wi-Fi.") : qsTr("Open in your browser if this network requires sign-in.")
                         color: Colours.palette.m3onSurfaceVariant
                         font: Tokens.font.body.small
                         wrapMode: Text.WordWrap
@@ -303,7 +303,6 @@ PageBase {
                 }
 
                 IconTextButton {
-                    visible: CaptivePortal.available
                     icon: "login"
                     text: qsTr("Open login page")
                     type: ButtonBase.Filled
@@ -405,22 +404,6 @@ PageBase {
             onTriggered: Nmcli.rescanWifi()
         }
 
-        Timer {
-            id: wifiScanDelay
-
-            interval: 100
-            onTriggered: Nmcli.rescanWifi()
-        }
-
-        Connections {
-            function onWifiEnabledChanged(): void {
-                if (Nmcli.wifiEnabled)
-                    wifiScanDelay.start();
-            }
-
-            target: Nmcli
-        }
-
         Loader {
             Layout.fillWidth: true
             active: Nmcli.hasAvailableEthernet
@@ -433,7 +416,22 @@ PageBase {
             }
         }
 
-        SectionHeader { text: qsTr("Wi-Fi networks") }
+        RowLayout {
+            Layout.fillWidth: true
+            StyledText {
+                Layout.fillWidth: true
+                text: Nmcli.scanError || qsTr("Wi-Fi networks")
+                color: Nmcli.scanError ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+                wrapMode: Text.WordWrap
+            }
+            IconTextButton {
+                icon: "refresh"
+                text: qsTr("Rescan networks")
+                type: IconTextButton.Tonal
+                stateLayer.disabled: !Nmcli.wifiEnabled || Nmcli.scanning || !!Nmcli.pendingConnection
+                onClicked: Nmcli.rescanWifi()
+            }
+        }
 
         ToggleRow {
             first: true
@@ -784,8 +782,19 @@ PageBase {
                         visible: modelData.name !== Nmcli.activeConnection
                         icon: "play_arrow"
                         type: IconButton.Text
-                        disabled: root.networkActionBusy
-                        onClicked: root.runNetworkAction(qsTr("Connecting to %1").arg(modelData.name), ["nmcli", "connection", "up", "uuid", modelData.uuid])
+                        disabled: root.networkActionBusy || !!Nmcli.pendingConnection || !Nmcli.wifiEnabled
+                        onClicked: {
+                            const state = root.nState;
+                            const uuid = modelData.uuid;
+                            const ssid = Nmcli.savedConnectionSsids.find(name => Nmcli.savedProfiles[name] === uuid) || modelData.name;
+                            const security = Nmcli.savedSecurityFor(ssid);
+                            Nmcli.connectWireless(ssid, "", "", result => {
+                                if (result.needsPassword && state && root?.visible && !state.subPageIdxStack.length) {
+                                    state.pendingPasswordNetwork = {ssid, security, uuid, bssid: ""};
+                                    state.openSubPage(7);
+                                }
+                            }, uuid);
+                        }
                     }
                     IconButton {
                         icon: "visibility"

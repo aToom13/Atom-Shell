@@ -17,8 +17,6 @@ ItemList {
     property int limit: 0 // 0 = show all
     property bool enableFilter
 
-    signal networkSelected(ap: Nmcli.AccessPoint)
-
     function networkFilter(ap: Nmcli.AccessPoint): bool {
         return true;
     }
@@ -46,10 +44,9 @@ ItemList {
 
         required property int index
         required property var modelData
-        property bool currentSelected
         property real textOpacity: disabled ? 0.5 : 1
 
-        disabled: currentSelected || Nmcli.connectingSsid() === modelData.ssid
+        disabled: !!Nmcli.pendingConnection || Nmcli.connectingSsid() === modelData.ssid
 
         anchors.left: root.list.contentItem.left
         anchors.right: root.list.contentItem.right
@@ -61,12 +58,15 @@ ItemList {
 
         onClicked: {
             if (!modelData.active) {
-                NetworkConnection.handleConnect(modelData, null, target => {
-                    root.nState.pendingPasswordNetwork = target;
-                    root.nState.openSubPage(7);
+                const state = root.nState;
+                const page = state.currentPageIdx;
+                const stack = state.subPageIdxStack.join();
+                NetworkConnection.handleConnect(modelData, target => {
+                    if (state && state.currentPageIdx === page && state.subPageIdxStack.join() === stack) {
+                        state.pendingPasswordNetwork = target;
+                        state.openSubPage(7);
+                    }
                 });
-                currentSelected = true;
-                root.networkSelected(modelData);
             } else {
                 // Active network: open its detail/settings sub-page.
                 root.nState.selectedNetworkSsid = modelData.ssid;
@@ -79,24 +79,6 @@ ItemList {
             Anim {
                 type: Anim.DefaultEffects
             }
-        }
-
-        Connections {
-            function onActiveChanged(): void {
-                if (network.modelData.active)
-                    network.currentSelected = false;
-            }
-
-            target: network.modelData
-        }
-
-        Connections {
-            function onNetworkSelected(ap: Nmcli.AccessPoint): void {
-                if (ap !== network.modelData)
-                    network.currentSelected = false;
-            }
-
-            target: root
         }
 
         RowLayout {
@@ -129,7 +111,7 @@ ItemList {
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: qsTr("Security: %1%2").arg(network.modelData.security).arg(network.modelData.active ? qsTr(" • Connected") : Nmcli.hasSavedProfile(network.modelData.ssid) ? qsTr(" • Saved") : "")
+                    text: qsTr("Security: %1%2").arg(network.modelData.security || qsTr("Open")).arg(network.modelData.active ? qsTr(" • Connected") : Nmcli.hasSavedProfile(network.modelData.ssid) ? qsTr(" • Saved") : "")
                     color: Colours.palette.m3outline
                     font: Tokens.font.label.small
                     elide: Text.ElideRight
@@ -143,7 +125,7 @@ ItemList {
                     id: iconComp
 
                     MaterialIcon {
-                        text: network.modelData.active ? "settings" : "lock"
+                        text: network.modelData.active ? "settings" : network.modelData.isSecure ? "lock" : "lock_open"
                         color: network.modelData.active ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
                         fontStyle: Tokens.font.icon.medium
                         opacity: network.textOpacity

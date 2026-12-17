@@ -48,7 +48,7 @@ Item {
             hoverEnabled: true
             onPositionChanged: {
                 const popouts = root.bar.popouts;
-                if (popouts.hasCurrent && popouts.currentName !== "activewindow")
+                if (popouts.hasCurrent && !popouts.networkPinned && popouts.currentName !== "activewindow")
                     popouts.hasCurrent = false;
             }
             onClicked: {

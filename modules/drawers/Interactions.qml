@@ -78,16 +78,33 @@ CustomMouseArea {
             if (!utilitiesShortcutActive)
                 screenState.utilities = false;
 
-            if (!popouts.currentName.startsWith("traymenu") || ((popouts.current as StackView)?.depth ?? 0) <= 1) {
+            if (!popouts.networkPinned && (!popouts.currentName.startsWith("traymenu") || ((popouts.current as StackView)?.depth ?? 0) <= 1)) {
                 popouts.hasCurrent = false;
                 bar.closeTray();
             }
 
-            if (Config.bar.showOnHover)
+            if (Config.bar.showOnHover && !popouts.networkPinned)
                 bar.isHovered = false;
 
             if (Config.sidebar.showOnHover)
                 screenState.sidebar = false;
+        }
+    }
+
+    Connections {
+        target: root.popouts
+
+        function onNetworkPinnedChanged(): void {
+            if (root.popouts.networkPinned)
+                return;
+            // A failed saved connection can immediately open a password prompt.
+            Qt.callLater(() => {
+                if (!root.containsMouse && !root.popouts.networkPinned && root.popouts.currentName === "network") {
+                    root.popouts.hasCurrent = false;
+                    if (Config.bar.showOnHover)
+                        root.bar.isHovered = false;
+                }
+            });
         }
     }
 
@@ -241,6 +258,10 @@ CustomMouseArea {
             // If hovering over utilities area while in shortcut mode, transition to hover control
             utilitiesShortcutActive = false;
         }
+
+        // A password prompt or pending request survives leaving the bar.
+        if (popouts.networkPinned)
+            return;
 
         // Show popouts on hover
         if (x < bar.implicitWidth) {

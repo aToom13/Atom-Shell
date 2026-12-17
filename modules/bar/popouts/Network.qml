@@ -14,22 +14,30 @@ ColumnLayout {
 
     required property PopoutState popouts
 
-    property string connectingToSsid: ""
-    property string view: "wireless" // "wireless" or "ethernet"
-    property var passwordNetwork: null
-    property bool showPasswordDialog: false
+    property string view: Nmcli.activeEthernet && !Nmcli.active ? "ethernet" : "wireless"
 
     spacing: Tokens.spacing.small
     width: Tokens.sizes.bar.networkWidth
 
-    // Wireless section
-    StyledText {
-        visible: root.view === "wireless"
-        Layout.preferredHeight: visible ? implicitHeight : 0
-        Layout.topMargin: visible ? Tokens.padding.medium : 0
-        Layout.rightMargin: Tokens.padding.extraSmall
-        text: qsTr("Wireless")
-        font: Tokens.font.body.builders.medium.weight(Font.Medium).build()
+    RowLayout {
+        Layout.fillWidth: true
+        StyledText {
+            Layout.fillWidth: true
+            text: root.view === "wireless" ? qsTr("Wireless") : qsTr("Ethernet")
+            font: Tokens.font.body.builders.medium.weight(Font.Medium).build()
+        }
+        TextButton {
+            visible: root.view === "ethernet" || Nmcli.hasAvailableEthernet
+            text: root.view === "ethernet" ? qsTr("Wi-Fi") : qsTr("Ethernet")
+            type: TextButton.Tonal
+            onClicked: root.view = root.view === "ethernet" ? "wireless" : "ethernet"
+        }
+    }
+
+    Timer {
+        interval: 500
+        running: root.view === "wireless" && Nmcli.wifiEnabled && root.popouts.currentName === "network"
+        onTriggered: Nmcli.refreshIfStale()
     }
 
     Toggle {
@@ -45,7 +53,7 @@ ColumnLayout {
         Layout.preferredHeight: visible ? implicitHeight : 0
         Layout.topMargin: visible ? Tokens.spacing.small : 0
         Layout.rightMargin: Tokens.padding.extraSmall
-        text: qsTr("%1 networks available").arg(Nmcli.networks.length) // qmllint disable missing-property
+        text: Nmcli.scanError || qsTr("%1 networks available").arg(Nmcli.networks.length) // qmllint disable missing-property
         color: Colours.palette.m3onSurfaceVariant
         font: Tokens.font.body.small
     }
@@ -64,7 +72,7 @@ ColumnLayout {
             id: networkItem
 
             required property Nmcli.AccessPoint modelData
-            readonly property bool isConnecting: root.connectingToSsid === modelData.ssid
+            readonly property bool isConnecting: Nmcli.connectingSsid() === modelData.ssid
             readonly property bool loading: networkItem.isConnecting
 
             visible: root.view === "wireless"
@@ -106,6 +114,7 @@ ColumnLayout {
                 Layout.leftMargin: Tokens.spacing.extraSmall
                 Layout.rightMargin: Tokens.spacing.extraSmall
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: networkItem.modelData.ssid
                 elide: Text.ElideRight
                 font: Tokens.font.body.builders.medium.weight(networkItem.modelData.active ? Font.Medium : Font.Normal).build()
@@ -126,22 +135,19 @@ ColumnLayout {
 
                 StateLayer {
                     color: networkItem.modelData.active ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
-                    disabled: networkItem.loading || !Nmcli.wifiEnabled
+                    disabled: !!Nmcli.pendingConnection || networkItem.loading || !Nmcli.wifiEnabled
 
                     onClicked: {
                         if (networkItem.modelData.active) {
                             Nmcli.disconnectFromNetwork();
                         } else {
-                            root.connectingToSsid = networkItem.modelData.ssid;
-                            NetworkConnection.handleConnect(networkItem.modelData, null, network => {
-                                // Password is required - show password dialog
-                                root.passwordNetwork = network;
-                                root.showPasswordDialog = true;
-                                root.popouts.currentName = "wirelesspassword";
+                            const state = root.popouts;
+                            NetworkConnection.handleConnect(networkItem.modelData, target => {
+                                if (state?.hasCurrent && state.currentName === "network") {
+                                    state.passwordNetwork = target;
+                                    state.currentName = "wirelesspassword";
+                                }
                             });
-
-                            // Clear connecting state if connection succeeds immediately (saved profile)
-                            // This is handled by the onActiveChanged connection below
                         }
                     }
                 }
@@ -178,7 +184,7 @@ ColumnLayout {
 
         StateLayer {
             color: Colours.palette.m3onPrimaryContainer
-            disabled: Nmcli.scanning || !Nmcli.wifiEnabled
+            disabled: Nmcli.scanning || !!Nmcli.pendingConnection || !Nmcli.wifiEnabled
             onClicked: Nmcli.rescanWifi()
         }
 
@@ -220,14 +226,12 @@ ColumnLayout {
         }
     }
 
-    // Ethernet section
-    StyledText {
-        visible: root.view === "ethernet"
-        Layout.preferredHeight: visible ? implicitHeight : 0
-        Layout.topMargin: visible ? Tokens.padding.medium : 0
-        Layout.rightMargin: Tokens.padding.extraSmall
-        text: qsTr("Ethernet")
-        font: Tokens.font.body.builders.medium.weight(Font.Medium).build()
+    TextButton {
+        Layout.fillWidth: true
+        visible: root.view === "wireless" && CaptivePortal.connected
+        type: CaptivePortal.available ? TextButton.Filled : TextButton.Tonal
+        text: CaptivePortal.available ? qsTr("Sign in required") : qsTr("Open login page")
+        onClicked: CaptivePortal.openLogin()
     }
 
     StyledText {
@@ -338,41 +342,6 @@ ColumnLayout {
                 }
             }
         }
-    }
-
-    Connections {
-        function onActiveChanged(): void {
-            if (Nmcli.active && root.connectingToSsid === Nmcli.active.ssid) {
-                root.connectingToSsid = "";
-                // Close password dialog if we successfully connected
-                if (root.showPasswordDialog && root.passwordNetwork && Nmcli.active.ssid === root.passwordNetwork.ssid) {
-                    root.showPasswordDialog = false;
-                    root.passwordNetwork = null;
-                    if (root.popouts.currentName === "wirelesspassword") {
-                        root.popouts.currentName = "network";
-                    }
-                }
-            }
-        }
-
-        function onScanningChanged(): void {
-            if (!Nmcli.scanning)
-                scanIcon.rotation = 0;
-        }
-
-        target: Nmcli
-    }
-
-    Connections {
-        function onCurrentNameChanged(): void {
-            // Clear password network when leaving password dialog
-            if (root.popouts.currentName !== "wirelesspassword" && root.showPasswordDialog) {
-                root.showPasswordDialog = false;
-                root.passwordNetwork = null;
-            }
-        }
-
-        target: root.popouts
     }
 
     component Toggle: RowLayout {

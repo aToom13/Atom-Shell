@@ -19,35 +19,132 @@ def methods(path, names):
     return "\n".join(found)
 
 cases = []
-cases.append((methods("services/Nmcli.qml", ["connectWireless", "addHiddenNetwork"]), r'''
-const calls=[];
+# Exercise the actual hover exit handler for both password and in-flight panels.
+wrapper = (shell/"modules/bar/popouts/Wrapper.qml").read_text()
+pinned = re.search(r"bool networkPinned: (.*?)\n\n", wrapper, re.S).group(1)
+interactions = (shell/"modules/drawers/Interactions.qml").read_text()
+leave = re.search(r"onContainsMouseChanged: (\{.*?\n    })", interactions, re.S).group(1).replace(" as StackView", "")
+cases.append(("function leave() " + leave + "\nfunction pinned(){return " + pinned + ";}", r'''
+Object.assign(root,{containsMouse:false, osdShortcutActive:true, dashboardShortcutActive:true,
+ utilitiesShortcutActive:true,Config:{bar:{},sidebar:{}},bar:{closeTray(){}},Nmcli:{}});
+for(const [name,busy,keep] of [["wirelesspassword",false,true],["network",true,true],
+                               ["network",false,false],["battery",true,false]]){
+ currentName=name;
+ hasCurrent=true;
+ Nmcli.pendingConnection=busy?{ssid:"mock"}:null;
+ popouts={currentName,hasCurrent,networkPinned:pinned()};
+ leave();
+ assert.equal(popouts.hasCurrent,keep);
+}
+'''))
+cases.append((methods("services/Nmcli.qml", [
+    "fields", "parseNetworkOutput", "deduplicateNetworks", "detectPasswordRequired",
+    "connectWireless", "activateConnection", "addHiddenNetwork", "setAutoconnect",
+    "hasSavedProfile", "loadSavedConnections", "getNetworks", "rescanWifi"
+]), r'''
+const calls=[], responses=[];
 Object.assign(root, {
- nmcliCommandDevice:"device", nmcliCommandWifi:"wifi", nmcliCommandConnection:"connection",
- connectionParamPassword:"password", connectionParamType:"type", deviceTypeWifi:"wifi",
+ nmcliCommandConnection:"connection", connectionParamType:"type", deviceTypeWifi:"wifi",
  connectionParamConName:"con-name", connectionParamIfname:"ifname", connectionParamSsid:"ssid",
  connectionParamHidden:"802-11-wireless.hidden", keyMgmtWpaPsk:"wpa-psk",
  securityKeyMgmt:"802-11-wireless-security.key-mgmt", securityPsk:"802-11-wireless-security.psk",
- pendingConnection:null, loadSavedConnections:()=>{}, activateConnection:(_, cb)=>cb({success:false}),
- executeCommand:(args, cb)=>{calls.push(args);cb({success:true});}
+ wirelessSsidField:"802-11-wireless.ssid",connectionTypeWireless:"802-11-wireless",connectionListFields:"UUID,TYPE",
+ pendingConnection:null, savedProfiles:{}, savedConnectionSsids:[], profileRevision:0,
+ refreshOnConnectionChange:()=>{},wifiEnabled:true,listRevision:0,networks:[],
+ executeCommand:(args,cb,input)=>{calls.push([args,input]);responses.push(cb);}
 });
-connectWireless("Saved network", "secret123", "AA:BB:CC:DD:EE:FF", null, 0);
-assert.deepEqual(calls, [["device","wifi","connect","AA:BB:CC:DD:EE:FF","password","secret123"]]);
+const finish=(success,output="",error="")=>responses.shift()({success,output,error});
+const scan=parseNetworkOutput("yes:12:2437:A\\:B\\\\C:00\\:11:WPA2\nno:95:5500:A\\:B\\\\C:00\\:22:WPA2\nno:50:2400:open:00\\:33:--\n");
+assert.equal(scan[0].ssid,"A:B\\C");
+assert.equal(scan[2].security,"");
+assert.equal(deduplicateNetworks(scan)[0].bssid,"00:11");
+loadSavedConnections(null);
+finish(true,"mock:802-11-wireless\nother:ethernet\n");
+finish(true,"802-11-wireless.ssid:A\\:B\\\\C\n802-11-wireless-security.key-mgmt:wpa-psk\n");
+assert(hasSavedProfile(scan[0].ssid));
+assert(!hasSavedProfile("a:b\\C"));
+loadSavedConnections=()=>{};
 calls.length=0;
 let result;
-addHiddenNetwork("Saved network", "secret123", "sae", true, value=>result=value);
+const input="üSample1";
+connectWireless("Other",input,"00:11",r=>result=r);
+rescanWifi();
+connectWireless("Other",input,"00:11",null);
+assert.equal(calls.length,1);
+assert.deepEqual(calls[0],[["--wait","30","--ask","device","wifi","connect","00:11"],input+"\n"]);
+finish(false,"","Secrets were required, but not provided");
+assert(result.needsPassword);
+assert.equal(pendingConnection,null);
+connectWireless(scan[0].ssid,input,scan[0].bssid,r=>result=r);
+assert.deepEqual(calls[1],[["--wait","30","connection","up","uuid","mock","ap","00:11","passwd-file","/dev/stdin"],securityPsk+":"+input+"\n"]);
+finish(true);
+assert(result.success);
+setAutoconnect(scan[0].ssid,false,null);
+assert.deepEqual(calls[2][0],["connection","modify","uuid","mock","connection.autoconnect","no"]);
+responses.shift();
+calls.length=0;
+addHiddenNetwork("Saved network",input,"sae",true,value=>result=value);
+finish(true);
+finish(false);
+finish(true);
 assert.equal(result.success,false);
-assert.equal(calls[0][0],"connection");
-assert.equal(calls[0][1],"add");
-assert.notEqual(calls[0][5],"Saved network");
-assert(calls[0].includes("sae"));
-assert.deepEqual(calls[1],["connection","delete","id",calls[0][5]]);
+assert(calls[0][0].includes("sae"));
+assert(!calls.some(([args])=>args.includes(input)));
+assert.deepEqual(calls[2][0],["connection","delete","id",calls[0][0][5]]);
+assert.equal(pendingConnection,null);
+calls.length=0;
+getNetworks(null);
+rescanWifi();
+rescanWifi();
+assert.equal(calls.length,2);
+assert.equal(calls[1][0].slice(-1)[0],"yes");
+finish(true);
+assert(scanning,"stale cache response must not finish scan");
+networks=[{ssid:"keep"}];
+finish(false);
+assert(!scanning && scanError && networks.length === 1);
 '''))
-cases.append((methods("utils/NetworkConnection.qml", ["handleConnect"]), r'''
-let requested=0;
-root.connectToNetwork=()=>requested++;
-Nmcli={active:{ssid:"Current"},disconnectFromNetwork:()=>{throw Error("premature disconnect");}};
-handleConnect({ssid:"Other"},null,()=>{});
-assert.equal(requested,1);
+cases.append((methods("utils/NetworkConnection.qml", ["handleConnect","passwordError","connectWithPassword"]), r'''
+let saved=false, requested, calls=[], complete;
+Nmcli={hasSavedProfile:()=>saved,findNetwork:()=>({security:"WPA2",bssid:"new"}),
+ connectWireless:(ssid,password,bssid,cb)=>{calls.push([ssid,password,bssid]);complete=cb;}};
+const ap={ssid:"Other",security:"WPA2",isSecure:true,bssid:"first"};
+handleConnect(ap,target=>requested=target);
+assert.equal(calls.length,0);
+ap.ssid="changed";
+assert.equal(requested.ssid,"Other");
+connectWithPassword(requested,"12345678",()=>{});
+assert.deepEqual(calls[0],["Other","12345678","new"]);
+assert(passwordError("WPA2","short"));
+assert(!passwordError("WPA2","01234567"));
+assert(passwordError("WPA2","01234567\n"));
+saved=true;
+handleConnect(ap,target=>requested=target);
+ap.ssid="gone";
+complete({needsPassword:true});
+assert.equal(requested.ssid,"changed");
+saved=false;
+for(const security of ["","OWE"])
+ handleConnect({...ap,security,isSecure:!!security},()=>assert.fail("unexpected prompt"));
+assert.equal(calls.length,4);
+'''))
+cases.append((methods("services/CaptivePortal.qml",["check","openLogin"]), r'''
+let checks=[],opened=[];
+Object.assign(root,{connected:true,device:"wifi-test",revision:0,
+ Nmcli:{executeCommand:(argv,cb)=>{assert.equal(argv[4],"wifi-test"); checks.push(cb);}},
+ Quickshell:{execDetached:args=>opened.push(args)}});
+check();
+check();
+checks[1]({success:true,output:"2 (portal)\n0 (unknown)"});
+checks[0]({success:true,output:"4 (full)"});
+assert(available);
+assert.equal(opened.length,0);
+openLogin();
+assert.deepEqual(opened[0],["xdg-open","http://network-test.debian.org/nm"]);
+connected=false;
+check();
+openLogin();
+assert(!available && opened.length===1);
 '''))
 cases.append((methods("services/VPN.qml", ["generateId", "buildProviderObject", "writeProviders", "providerIdAt", "addProvider", "ensureInstalledProton", "updateProvider", "setActiveProvider", "connectProvider", "finishProviderSwitch", "parseProtonStatus"]), r'''
 const config={provider:[{id:"old",name:"wireguard",interface:"wg0"}],selectedProvider:"old"};
@@ -243,8 +340,7 @@ runner = r'''
 const vm=require("node:vm"), assert=require("node:assert/strict");
 for(const [source,test] of CASES) {
  const context={assert,require,console,qsTr:value=>value,
-  Qt:{callLater:fn=>fn()},disconnectProc:{running:false},
-  connectionCheckTimer:{start(){}},immediateCheckTimer:{start(){},checkCount:0}};
+  Qt:{callLater:fn=>fn()},disconnectProc:{running:false}};
  context.root=context;
  vm.runInNewContext(source+"\n"+test,context);
 }

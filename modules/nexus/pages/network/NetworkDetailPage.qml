@@ -15,6 +15,7 @@ PageBase {
     id: root
 
     readonly property string ssid: nState.selectedNetworkSsid
+    readonly property string profile: Nmcli.hasSavedProfile(ssid) ? Nmcli.savedProfiles[ssid] : ssid
     readonly property var ap: Nmcli.findNetwork(root.ssid)
     readonly property var details: Nmcli.wirelessDeviceDetails
     readonly property bool isActive: !!Nmcli.active && Nmcli.active.ssid === root.ssid
@@ -38,7 +39,7 @@ PageBase {
     function loadIpConfig(): void {
         if (!root.ssid)
             return;
-        Nmcli.getIpv4Config(root.ssid, cfg => {
+        Nmcli.getIpv4Config(root.profile, cfg => {
             if (!cfg)
                 return;
             root.ipMethod = cfg.method; // "auto" | "auto-dns" | "manual"
@@ -59,7 +60,7 @@ PageBase {
         if (!root.ssid)
             return;
         root.savingIp = true;
-        Nmcli.setIpv4Config(root.ssid, {
+        Nmcli.setIpv4Config(root.profile, {
             method: root.ipMethod,
             address: addressField.text.trim(),
             gateway: gatewayField.text.trim(),
@@ -253,7 +254,10 @@ PageBase {
             enabled: root.ipLoaded
             onToggled: {
                 root.autoconnect = checked;
-                Nmcli.setAutoconnect(root.ssid, checked, () => {});
+                Nmcli.setAutoconnect(root.ssid, checked, result => {
+                    if (root && !result.success)
+                        root.autoconnect = !root.autoconnect;
+                });
             }
         }
 

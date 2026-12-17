@@ -6,6 +6,7 @@ import Caelestia.Config
 import qs.components
 import qs.components.controls
 import qs.services
+import qs.utils
 import qs.modules.nexus.common
 
 // Sub-page for manually adding a (typically hidden) Wi-Fi network. Reached from
@@ -16,37 +17,36 @@ PageBase {
     // Security model: WPA2 Personal, WPA3 Personal and open.
     readonly property bool secured: securitySelect.active !== noneItem
     readonly property string securityMode: securitySelect.active === saeItem ? "sae" : secured ? "wpa-psk" : "none"
-    property bool connecting: false
+    readonly property bool connecting: !!Nmcli.pendingConnection
     property bool failed: false
-    property bool success: false
 
     function submit(): void {
-        const ssid = ssidField.text.trim();
+        if (root.connecting) return;
+        const ssid = ssidField.text;
         if (ssid.length === 0) {
             ssidField.isError = true;
             ssidField.forceActiveFocus();
             return;
         }
-        if (root.secured && passwordField.text.length < 8) {
+        passwordField.errorText = NetworkConnection.passwordError(root.secured && root.securityMode === "sae" ? "SAE" : "WPA", passwordField.text);
+        if (root.secured && passwordField.errorText) {
             passwordField.isError = true;
             passwordField.forceActiveFocus();
             return;
         }
 
         root.failed = false;
-        root.connecting = true;
 
         Nmcli.addHiddenNetwork(ssid, root.secured ? passwordField.text : "", root.securityMode, hiddenToggle.checked, result => {
-            root.connecting = false;
+            if (!root?.visible || root.nState.subPageIdxStack[root.nState.subPageIdxStack.length - 1] !== 2) return;
             if (result && result.success) {
-                root.success = true;
                 root.nState.closeSubPage();
             } else {
                 root.failed = true;
-                if (root.secured)
-                    passwordField.isError = true;
+                if (root.secured) passwordField.forceActiveFocus();
             }
         });
+        passwordField.clear();
     }
 
     title: qsTr("Add network")
@@ -153,15 +153,20 @@ PageBase {
                 anchors.left: parent.left
                 anchors.right: parent.right
 
-                enabled: root.secured
+                enabled: root.secured && !root.connecting
                 placeholderText: qsTr("Password")
                 leadingIcon: "key"
                 echoMode: TextInput.Password
-                supportingText: qsTr("Personal Wi-Fi passwords are at least 8 characters")
-                errorText: root.failed ? qsTr("Connection failed — check the password") : qsTr("Password must be at least 8 characters")
+                supportingText: root.securityMode === "sae" ? qsTr("Enter this network’s password") : qsTr("Personal Wi-Fi passwords are at least 8 characters")
 
                 onAccepted: root.submit()
             }
+        }
+
+        StyledText {
+            visible: root.failed
+            text: qsTr("Connection failed. Check the network settings and try again.")
+            color: Colours.palette.m3error
         }
 
         RowLayout {
