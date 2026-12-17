@@ -7,13 +7,14 @@ import Quickshell.Io
 Singleton {
     id: root
     readonly property bool running: worker.running
+    readonly property bool stopping: stopper.running
     property bool secretInput
     property string output
     property int result: -1
     property string activeUnit
 
     function start(items: var): void {
-        if (running) return;
+        if (running || stopping) return;
         output = "";
         result = -1;
         secretInput = false;
@@ -24,16 +25,26 @@ Singleton {
     }
 
     function stop(): void {
-        if (!running || !activeUnit) return;
-        Quickshell.execDetached(["systemctl", "--user", "stop", activeUnit]);
+        if (!running || stopping || !activeUnit) return;
+        stopper.command = ["systemctl", "--user", "stop", activeUnit];
+        stopper.running = true;
     }
 
     function respond(text: string): void {
-        if (running) worker.write(JSON.stringify(text) + "\n");
+        if (running && !stopping) worker.write(JSON.stringify(text) + "\n");
     }
 
     function append(text: string): void {
         output = (output + text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").replace(/\r/g, "\n")).slice(-80000);
+    }
+
+    Process {
+        id: stopper
+        stderr: StdioCollector { id: stopError }
+        onExited: code => {
+            if (code && root.running)
+                root.append("\n" + (stopError.text.trim() || qsTr("Could not stop the update")) + "\n");
+        }
     }
 
     Process {

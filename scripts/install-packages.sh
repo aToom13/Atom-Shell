@@ -16,7 +16,7 @@ install_arch_packages() {
         wl-clipboard cliphist fuzzel gammastep geoclue kitty thunar pavucontrol
         playerctl udiskie inotify-tools trash-cli kdeconnect sshfs libnotify fish
         python python-pillow python-numpy tesseract tesseract-data-eng tesseract-data-tur
-        yt-dlp nodejs ffmpeg xdg-utils xdg-user-dirs glib2 file
+        yt-dlp nodejs ffmpeg xdg-utils xdg-user-dirs glib2 file pacman-contrib
     )
     optional=(avahi nmap openbsd-netcat usbutils hwdata zenity)
     aur=(quickshell-git caelestia-cli ttf-material-symbols-variable-git ttf-cascadia-code-nerd)

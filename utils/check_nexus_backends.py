@@ -216,6 +216,29 @@ rebuildRepository("a b");
 assert.deepEqual(cmd.slice(-2),["/test config/hypr/scripts/manage-hyprpm.sh","a b"]);
 '''))
 
+cases.append((methods("modules/nexus/pages/UpdatesPage.qml", ["replaceSource", "setSelected", "selectVisible"]), r'''
+Object.assign(root,{archSelected:true, updates:[]});
+replaceSource("repo",[{source:"repo",id:"a"}]);
+setSelected("repo","a",false);
+replaceSource("repo",[]);
+replaceSource("aur",[{source:"aur",id:"b"}]);
+replaceSource("repo",[{source:"repo",id:"c"}]);
+assert(updates.every(item=>!item.selected));
+visibleUpdates=[updates[0]];
+selectVisible(true);
+assert(archSelected && updates.every(item=>item.selected));
+'''))
+cases.append((methods("services/UpdateRunner.qml", ["stop"]), r'''
+Object.assign(root,{running:true,stopping:false,activeUnit:"test-unit",stopper:{}});
+stop();
+assert.deepEqual(stopper.command,["systemctl","--user","stop","test-unit"]);
+assert(stopper.running);
+stopping=true;
+activeUnit="other";
+stop();
+assert.equal(stopper.command[3],"test-unit");
+'''))
+
 runner = r'''
 const vm=require("node:vm"), assert=require("node:assert/strict");
 for(const [source,test] of CASES) {

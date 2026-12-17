@@ -13,7 +13,19 @@ import default_apps
 import region
 import update_session
 
-assert update_session.commands_for([{"source": "aur", "id": "example-git"}]) == [["paru", "-Syu"]]
+for tool in ("paru", "yay", None):
+    with patch("shutil.which", side_effect=lambda name: name == tool):
+        plan = update_session.commands_for([{"source": "repo", "id": "example"}])
+        assert plan == ([[tool, "-Syu"]] if tool else [["sudo", "pacman", "-Syu"]])
+        if tool:
+            assert update_session.commands_for([{"source": "aur", "id": "example-git"}]) == plan
+        else:
+            try:
+                update_session.commands_for([{"source": "aur", "id": "example-git"}])
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Missing AUR helper ignored")
 assert update_session.commands_for([{"source": "flatpak", "id": "org.example.App"}]) == [["flatpak", "update", "--", "org.example.App"]]
 for item in ({"source": "repo", "id": "--overwrite"}, {"source": "repo", "id": "x;touch /tmp/pwned"}, {"source": "invalid", "id": "x"}):
     try:
@@ -49,7 +61,8 @@ with tempfile.TemporaryDirectory(prefix="nexus-settings-check-") as temporary:
             raise AssertionError("Invalid desktop entry accepted")
 
 helper = Path(__file__).with_name("update_session.py")
-process = subprocess.Popen(["systemd-run", "--user", "--collect", "--wait", "--pipe", "--unit=atomshell-updates-check", sys.executable, str(helper), "self-check"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
+prefix = [] if "--offline" in sys.argv else ["systemd-run", "--user", "--collect", "--wait", "--pipe", "--unit=atomshell-updates-check"]
+process = subprocess.Popen([*prefix, sys.executable, str(helper), "self-check"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
 selector = selectors.DefaultSelector()
 selector.register(process.stdout, selectors.EVENT_READ)
 deadline = time.monotonic() + 15
@@ -79,9 +92,9 @@ finally:
         process.terminate()
         process.wait(timeout=5)
 
-print("PASS: MIME associations, input validation, Hyprland layout, update plans, systemd PTY, hidden password input")
+print("PASS: MIME associations, input validation, Hyprland layout, update plans, PTY, hidden password input")
 
-if "--ui" in sys.argv:
+if "--ui" in sys.argv and "--offline" not in sys.argv:
     shell = Path(__file__).resolve().parent.parent
     qml = '''import QtQuick
 import Quickshell

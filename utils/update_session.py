@@ -8,6 +8,7 @@ import os
 import pty
 import re
 import selectors
+import shutil
 import struct
 import sys
 import termios
@@ -18,13 +19,16 @@ def commands_for(items):
         raise ValueError("Select at least one update")
     groups = {source: [] for source in ("repo", "aur", "flatpak", "snap")}
     for item in items:
-        if not isinstance(item, dict) or item.get("source") not in groups or not isinstance(item.get("id"), str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9@._+:/-]*", item["id"]):
+        if not isinstance(item, dict) or not isinstance(item.get("source"), str) or item["source"] not in groups or not isinstance(item.get("id"), str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9@._+:/-]*", item["id"]):
             raise ValueError("Invalid update selection")
         groups[item["source"]].append(item["id"])
     commands = []
     # Arch upgrades are atomic as a group; never generate a partial system upgrade.
     if groups["repo"] or groups["aur"]:
-        commands.append(["paru", "-Syu"])
+        helper = next((tool for tool in ("paru", "yay") if shutil.which(tool)), None)
+        if groups["aur"] and not helper:
+            raise ValueError("AUR updates require paru or yay")
+        commands.append([helper, "-Syu"] if helper else ["sudo", "pacman", "-Syu"])
     if groups["flatpak"]:
         commands.append(["flatpak", "update", "--", *groups["flatpak"]])
     if groups["snap"]:

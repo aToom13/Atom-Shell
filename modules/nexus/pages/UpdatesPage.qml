@@ -20,6 +20,7 @@ PageBase {
     property string query
     property string sourceFilter: "all"
     property bool checking
+    property bool archSelected: true
     readonly property bool updating: UpdateRunner.running
     property bool snapAvailable
     property string lastChecked: qsTr("Not checked yet")
@@ -68,7 +69,7 @@ PageBase {
             name: item.name,
             current: item.current,
             next: item.next,
-            selected: previous.has(item.id) ? previous.get(item.id) : true
+            selected: source === "repo" || source === "aur" ? archSelected : previous.get(item.id) ?? true
         }));
         updates = [...updates.filter(item => item.source !== source), ...merged];
     }
@@ -93,6 +94,7 @@ PageBase {
     }
 
     function setSelected(source: string, id: string, selected: bool): void {
+        if (source === "repo" || source === "aur") archSelected = selected;
         updates = updates.map(item => ({
             source: item.source,
             id: item.id,
@@ -106,6 +108,7 @@ PageBase {
     function selectVisible(selected: bool): void {
         const keys = new Set(visibleUpdates.map(item => `${item.source}\u0000${item.id}`));
         const includesArch = visibleUpdates.some(item => item.source === "repo" || item.source === "aur");
+        if (includesArch) archSelected = selected;
         updates = updates.map(item => ({
             source: item.source,
             id: item.id,
@@ -144,7 +147,7 @@ PageBase {
 
     property Process repoProcess: Process {
         id: repoProc
-        command: ["checkupdates"]
+        command: ["sh", "-c", "command -v pacman >/dev/null || exit 0; exec checkupdates"]
         stdout: StdioCollector { onStreamFinished: root.replaceSource("repo", root.parseArch(text, "repo")) }
         stderr: StdioCollector { id: repoError }
         onExited: code => { if (code !== 0 && code !== 2) root.checkFailed(qsTr("Official"), repoError.text); root.finishOne(); }
@@ -152,7 +155,7 @@ PageBase {
 
     property Process aurProcess: Process {
         id: aurProc
-        command: ["paru", "-Qua"]
+        command: ["sh", "-c", "for tool in paru yay; do if command -v \"$tool\" >/dev/null; then exec \"$tool\" -Qua; fi; done"]
         stdout: StdioCollector { onStreamFinished: root.replaceSource("aur", root.parseArch(text, "aur")) }
         stderr: StdioCollector { id: aurError }
         onExited: code => { if (code !== 0 && !(code === 1 && !aurError.text.trim())) root.checkFailed("AUR", aurError.text); root.finishOne(); }
@@ -182,12 +185,14 @@ PageBase {
     property Connections runnerConnection: Connections {
         target: UpdateRunner
         function onRunningChanged(): void {
+            response.clear();
             if (UpdateRunner.running && root.flickable)
                 root.flickable.contentY = 0;
             else if (!UpdateRunner.running)
                 root.refresh();
         }
         function onSecretInputChanged(): void {
+            response.clear();
             if (UpdateRunner.secretInput && root.updating)
                 response.forceActiveFocus();
         }
@@ -219,7 +224,7 @@ PageBase {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 0
-                    StyledText { text: root.checking ? qsTr("Checking for updates…") : root.checkError ? qsTr("Some update checks failed") : root.updates.length ? qsTr("%1 updates available").arg(root.updates.length) : qsTr("System is up to date"); font: Tokens.font.title.medium }
+                    StyledText { text: root.checking ? qsTr("Checking for updates…") : root.checkError ? qsTr("Some update checks failed") : root.updates.length ? qsTr("%1 updates available").arg(root.updates.length) : qsTr("No updates found in checked sources"); font: Tokens.font.title.medium }
                     StyledText { text: qsTr("%1 selected • Last checked: %2").arg(root.selectedUpdates.length).arg(root.lastChecked); color: Colours.palette.m3outline; font: Tokens.font.body.small }
                 }
                 IconButton { icon: "refresh"; type: IconButton.Text; disabled: root.checking || root.updating; onClicked: root.refresh() }
@@ -227,7 +232,7 @@ PageBase {
                     icon: root.updating ? "stop" : "system_update_alt"
                     text: root.updating ? qsTr("Stop") : qsTr("Update selected (%1)").arg(root.selectedUpdates.length)
                     type: root.updating ? IconTextButton.Tonal : ButtonBase.Filled
-                    disabled: !root.updating && (root.selectedUpdates.length === 0 || root.checking)
+                    disabled: UpdateRunner.stopping || (!root.updating && (root.selectedUpdates.length === 0 || root.checking))
                     onClicked: root.updating ? UpdateRunner.stop() : root.updateSelected()
                 }
             }
@@ -262,6 +267,7 @@ PageBase {
         RowLayout {
             Layout.fillWidth: true
             visible: root.updating
+            enabled: !UpdateRunner.stopping
             StyledTextField {
                 id: response
                 Layout.fillWidth: true
@@ -369,7 +375,7 @@ PageBase {
         StyledText {
             Layout.fillWidth: true
             Layout.topMargin: Tokens.spacing.medium
-            text: qsTr("Arch and AUR packages update together to keep the system consistent. Package details, confirmations and password prompts appear below.")
+            text: qsTr("Checks Arch, AUR, Flatpak and Snap when available. Arch and AUR packages update together. Package prompts appear above.")
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
             color: Colours.palette.m3outline
