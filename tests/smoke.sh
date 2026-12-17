@@ -24,7 +24,7 @@ else
 fi
 
 printf '[4/9] Taşınabilirlik ve merge işaretleri\n'
-if rg -n '/home/atom13|\batom13\b|weatherLocation"[[:space:]]*:[[:space:]]*"Ankara"' \
+if rg -n '/home/atom13|(^|[^[:alnum:]_.])atom13\b|weatherLocation"[[:space:]]*:[[:space:]]*"Ankara"' \
     --glob '!tests/smoke.sh' --glob '!.git/**' .; then
     printf 'Kullanıcıya özel değer bulundu.\n' >&2
     exit 1

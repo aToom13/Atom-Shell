@@ -10,7 +10,8 @@ import qs.utils
 Singleton {
     id: root
 
-    readonly property string controlCommand: Paths.home + "/.local/bin/phone-control"
+    readonly property string binDir: Quickshell.env("ATOM_BIN_DIR") || Quickshell.env("ATOM_SHELL_BIN_HOME") || Paths.home + "/.local/bin"
+    readonly property string controlCommand: binDir + "/phone-control"
 
     property bool ready: false
     property bool adbReady: false
@@ -257,7 +258,7 @@ Singleton {
     }
 
     function openCameraControl(): void {
-        Quickshell.execDetached([Paths.home + "/.local/bin/phone-camera-control"]);
+        Quickshell.execDetached([binDir + "/phone-camera-control"]);
     }
 
     function startScreen(): void {
@@ -280,7 +281,7 @@ Singleton {
         if (mirrorProc.running)
             return;
         mirrorRoute = "";
-        mirrorProc.command = [Paths.home + "/.local/bin/phone-mirror", "--route", connectionRoute, "--reconnect"];
+        mirrorProc.command = [binDir + "/phone-mirror", "--route", connectionRoute, "--reconnect"];
         if (mirrorAudio === "phone")
             mirrorProc.command = mirrorProc.command.concat(["--no-audio"]);
         else if (mirrorAudio === "both")
@@ -447,7 +448,7 @@ Singleton {
     Process {
         id: kdeRefreshProc
 
-        command: ["timeout", "10s", Paths.home + "/.local/bin/kdeconnect-tailscale-start"]
+        command: ["timeout", "10s", root.binDir + "/kdeconnect-tailscale-start"]
         onExited: code => {
             if (code === 0)
                 root.refresh(false);
@@ -461,8 +462,10 @@ Singleton {
 
         stdout: StdioCollector { id: mediaStatusOutput }
         onExited: code => {
-            if (command[2] !== root.target)
+            if (command[2] !== root.target) {
+                root.refreshMedia();
                 return;
+            }
             if (code !== 0) {
                 if (volumeRevision !== root.volumeRevision)
                     root.refreshMedia();
