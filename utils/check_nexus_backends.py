@@ -202,6 +202,20 @@ assert.equal(root.currentItem,calls[1].object);
 assert.equal(removed,1);
 '''))
 
+cases.append((methods("modules/nexus/pages/PluginsPage.qml", ["refresh", "setDynamicSetting", "rebuildRepository"]), r'''
+Object.assign(root,{busy:true, Paths:{configHome:"/test config"},pluginSettingsAction:{},
+ liveProc:{},pmProc:{},compatibilityProc:{},pluginSettingsProc:{},runManagement:(_,cmd)=>root.cmd=cmd});
+refresh();
+setDynamicSetting("threshold", 4);
+assert(!liveProc.running && !pluginSettingsAction.running);
+root.busy=false;
+refresh();
+assert(liveProc.running && pmProc.running && compatibilityProc.running && pluginSettingsProc.running);
+qsTr=()=>({arg:()=>""});
+rebuildRepository("a b");
+assert.deepEqual(cmd.slice(-2),["/test config/hypr/scripts/manage-hyprpm.sh","a b"]);
+'''))
+
 runner = r'''
 const vm=require("node:vm"), assert=require("node:assert/strict");
 for(const [source,test] of CASES) {
