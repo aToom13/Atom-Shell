@@ -147,6 +147,9 @@ def copy(data, mime):
 
 
 def ocr(key):
+    helper = SCRIPTS / "screen-ocr.py"
+    if not helper.is_file():
+        raise ValueError("OCR yardımcısı kurulu değil (screen-ocr.py).")
     data, mime = record(key)
     if not mime.startswith("image/"):
         raise ValueError("Bu kayıt bir görsel değil.")
@@ -154,7 +157,7 @@ def ocr(key):
         path = Path(folder) / "image.png"
         with Image.open(BytesIO(data)) as image:
             ImageOps.exif_transpose(image).convert("RGB").save(path)
-        result = run(sys.executable, str(SCRIPTS / "screen-ocr.py"), str(path), timeout=65)
+        result = run(sys.executable, str(helper), str(path), timeout=65)
     if not result.strip():
         raise ValueError("Görselde metin bulunamadı.")
     copy(result, TEXT_MIME)

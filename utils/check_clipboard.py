@@ -57,8 +57,24 @@ with tempfile.TemporaryDirectory(prefix="check-clipboard-") as folder:
     panel("copy", picture)
     assert (temp / "mime").read_text() == "image/png"
     assert (temp / "copied").read_bytes() == png.getvalue()
+    env["XDG_CONFIG_HOME"] = folder
+    missing = subprocess.run([sys.executable, str(Path(__file__).with_name("clipboard.py")), "ocr", picture],
+                             env=env, capture_output=True)
+    assert missing.returncode == 1 and b"screen-ocr.py" in missing.stderr
+    panel("copy", text)
+    assert (temp / "copied").read_bytes() == sample
+    env["XDG_CONFIG_HOME"] = str(Path(__file__).resolve().parents[1] / "config")
     panel("ocr", picture)
     assert "Türkçe pano denemesi" in (temp / "copied").read_text()
+    stub("wl-paste", 'if [ "$1" = --list-types ]; then echo image/png; else printf png; fi\n')
+    stub("gio", 'test -s "$3"\n')
+    previews = temp / "atomshell-previews"
+    previews.mkdir()
+    stale = previews / "caelestia-clipboard-stale.png"
+    stale.touch()
+    os.utime(stale, (1, 1))
+    command(sys.executable, str(Path(__file__).with_name("open_clipboard_image.py")))
+    assert not stale.exists() and len(list(previews.iterdir())) == 1
     saved = json.loads(panel("pin", text))["id"]
     panel("delete", text)
     assert [r["id"] for r in json.loads(panel("list"))] == [saved, picture, link]

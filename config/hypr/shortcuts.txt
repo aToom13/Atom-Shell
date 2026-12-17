@@ -70,7 +70,8 @@
   SUPER + N          → Sidebar
   SUPER + K          → Tüm panelleri göster
   CTRL + ALT + C     → Bildirimleri temizle
-  SUPER + V          → Pano geçmişi
+  SUPER + V          → Pano geçmişi, sabitlenenler, önizleme ve görselden metin
+  Pano açıkken: Enter → Panoya al
   SUPER + .          → Emoji seçici
 
 🎵 MEDYA

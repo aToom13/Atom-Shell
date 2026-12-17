@@ -51,7 +51,7 @@ Item {
     }
 
     function open(): void {
-        Quickshell.execDetached(["flatpak", "run", "app.zen_browser.zen", "--new-tab", url]);
+        Quickshell.execDetached(["xdg-open", url]);
         done();
     }
 
@@ -67,7 +67,7 @@ Item {
         const currentMode = mode;
         const row = (name, desc, icon, onClicked) => ({ name, desc, icon, onClicked, url: link, mode: currentMode });
         if (!currentMode || link !== url) {
-            const actions = [row(I18n.t("Open in Zen"), link, "open_in_new", () => open())];
+            const actions = [row(I18n.t("Open in browser"), link, "open_in_new", () => open())];
             if (isYouTubeVideo(link)) {
                 actions.push(row(I18n.t("Download video"), "YouTube", "video_library", () => selectMode("video")),
                     row(I18n.t("Download audio"), "YouTube", "music_note", () => selectMode("audio")));

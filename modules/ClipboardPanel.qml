@@ -38,6 +38,22 @@ Scope {
         return value.toLowerCase().replace(/ı/g, "i").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     }
 
+    function readResult(text: string, kind: string): var {
+        try {
+            const value = JSON.parse(text);
+            if (kind === "list" && Array.isArray(value) && value.every(item =>
+                    typeof item?.id === "string" && typeof item.title === "string" && typeof item.kind === "string"))
+                return value;
+            if (kind === "pin" && typeof value?.id === "string")
+                return value;
+            if (kind === "preview" && typeof value?.pinned === "boolean"
+                    && typeof (value.text ?? "") === "string" && typeof (value.image ?? "") === "string")
+                return value;
+        } catch (error) {}
+        notice = "Pano yanıtı okunamadı.";
+        return null;
+    }
+
     function closePanel(): void {
         opened = false;
         generation++;
@@ -75,8 +91,10 @@ Scope {
 
     function refresh(preferred = ""): void {
         listing.preferred = preferred;
-        if (!listing.running)
+        if (!listing.running) {
+            listing.session = generation;
             listing.exec(["python3", script, "list"]);
+        }
     }
 
     function perform(action: string, key = selected?.id ?? ""): void {
@@ -96,16 +114,21 @@ Scope {
 
     Process {
         id: listing
+        property int session
         property string preferred
         stdout: StdioCollector { id: listOutput }
         onExited: code => {
             if (!root.opened)
                 return;
+            if (session !== root.generation) {
+                root.refresh(preferred);
+                return;
+            }
             if (code !== 0) {
                 root.notice = "Pano geçmişi okunamadı.";
                 return;
             }
-            root.entries = JSON.parse(listOutput.text);
+            root.entries = root.readResult(listOutput.text, "list") ?? [];
             const index = root.filtered.findIndex(item => item.id === preferred);
             root.selection = index >= 0 ? index : Math.max(0, Math.min(root.selection, root.filtered.length - 1));
         }
@@ -117,6 +140,7 @@ Scope {
         onTriggered: {
             if (root.opened && root.selected && !previewProcess.running) {
                 previewProcess.key = root.selected.id;
+                previewProcess.session = root.generation;
                 previewProcess.exec(["python3", root.script, "preview", previewProcess.key]);
             }
         }
@@ -124,15 +148,16 @@ Scope {
 
     Process {
         id: previewProcess
+        property int session
         property string key
         stdout: StdioCollector { id: previewOutput }
         onExited: code => {
             if (!root.opened || !root.selected)
                 return;
-            if (root.selected.id !== key)
+            if (session !== root.generation || root.selected.id !== key)
                 previewDelay.restart();
             else
-                root.preview = code === 0 ? JSON.parse(previewOutput.text) : {unavailable: true};
+                root.preview = (code === 0 ? root.readResult(previewOutput.text, "preview") : null) ?? {unavailable: true};
         }
     }
 
@@ -152,7 +177,7 @@ Scope {
             } else if (operation === "ocr") {
                 root.notice = "Görseldeki metin panoya alındı.";
             } else {
-                root.refresh(operation === "pin" ? JSON.parse(actionOutput.text).id : "");
+                root.refresh(operation === "pin" ? (root.readResult(actionOutput.text, "pin")?.id ?? "") : "");
             }
         }
     }

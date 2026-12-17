@@ -996,7 +996,7 @@ Singleton {
         "No available qualities": "Kullanılabilir kalite yok",
         "Open folder": "Klasörü aç",
         "Open in calculator": "Hesap makinesinde aç",
-        "Open in Zen": "Zen’de aç",
+        "Open in browser": "Tarayıcıda aç",
         "Open Proton VPN": "Proton VPN’yi aç",
         "Choose countries and servers in the Proton VPN app": "Ülke ve sunucuyu Proton VPN uygulamasından seç",
         "Open KDE Connect": "KDE Connect’i Aç",

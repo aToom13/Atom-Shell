@@ -160,6 +160,15 @@ assert.equal(root.loc,"");
 assert.equal(requests,2,"clearing a manual location must request auto detection immediately");
 '''))
 
+cases.append((methods("modules/ClipboardPanel.qml", ["readResult"]), r'''
+assert.equal(readResult("", "list"),null);
+assert.equal(readResult("[null]", "list"),null);
+assert.equal(readResult('{"id":5}', "pin"),null);
+assert.equal(readResult('{"pinned":true,"text":7}', "preview"),null);
+assert.equal(readResult('[{"id":"h:1","title":"sample","kind":"text"}]', "list")[0].title,"sample");
+assert.equal(readResult('{"pinned":false}', "preview").pinned,false);
+'''))
+
 runner = r'''
 const vm=require("node:vm"), assert=require("node:assert/strict");
 for(const [source,test] of CASES) {
