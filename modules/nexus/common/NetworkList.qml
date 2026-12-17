@@ -23,9 +23,7 @@ ItemList {
 
     showList: Nmcli.wifiEnabled
     placeholderIcon: Nmcli.wifiEnabled ? "wifi_find" : "signal_wifi_off"
-    placeholderText: Nmcli.wifiEnabled ? qsTr("No networks found") : qsTr("Wi-Fi disabled")
-    extraHeight: Nmcli.scanning ? Tokens.rounding.extraSmall : 0 // Inline so it isn't affected by anim
-    list.anchors.top: scanningIndicator.bottom
+    placeholderText: !Nmcli.wifiEnabled ? qsTr("Wi-Fi disabled") : Nmcli.scanning ? I18n.t("Scanning…") : qsTr("No networks found")
 
     model: ScriptModel {
         values: {
@@ -44,9 +42,24 @@ ItemList {
 
         required property int index
         required property var modelData
-        property real textOpacity: disabled ? 0.5 : 1
+        readonly property bool joining: Nmcli.connectingSsid() === modelData.ssid
+        readonly property string band: {
+            const mhz = modelData.frequency;
+            if (mhz >= 5925 && mhz <= 7125) return "6 GHz";
+            if (mhz >= 4900 && mhz <= 5900) return "5 GHz";
+            if (mhz >= 2400 && mhz <= 2500) return "2.4 GHz";
+            return "";
+        }
+        property real textOpacity: disabled && !joining ? 0.5 : 1
 
-        disabled: !!Nmcli.pendingConnection || Nmcli.connectingSsid() === modelData.ssid
+        disabled: !!Nmcli.pendingConnection || joining
+        activeFocusOnTab: enabled
+        Accessible.role: Accessible.Button
+        Accessible.name: modelData.ssid
+        Accessible.onPressAction: if (enabled) clicked(null)
+        Keys.onReturnPressed: clicked(null)
+        Keys.onSpacePressed: clicked(null)
+        manualHoverOverride: activeFocus
 
         anchors.left: root.list.contentItem.left
         anchors.right: root.list.contentItem.right
@@ -81,13 +94,21 @@ ItemList {
             }
         }
 
+        Rectangle {
+            anchors.fill: parent
+            z: -1
+            visible: network.modelData.active
+            color: Qt.alpha(Colours.palette.m3primary, 0.12)
+            radius: Tokens.rounding.extraSmall
+        }
+
         RowLayout {
             id: networkLayout
 
             anchors.fill: parent
-            anchors.margins: Tokens.padding.large
-            anchors.leftMargin: Tokens.padding.extraLarge
-            anchors.rightMargin: Tokens.padding.extraLarge
+            anchors.margins: Tokens.padding.medium
+            anchors.leftMargin: Tokens.padding.largeIncreased
+            anchors.rightMargin: Tokens.padding.largeIncreased
             spacing: Tokens.spacing.medium
 
             MaterialIcon {
@@ -105,21 +126,35 @@ ItemList {
                 StyledText {
                     Layout.fillWidth: true
                     text: network.modelData.ssid
-                    font: Tokens.font.body.small
+                    color: network.modelData.active ? Colours.palette.m3primary : Colours.palette.m3onSurface
+                    font: network.modelData.active ? Tokens.font.title.small : Tokens.font.body.small
                     elide: Text.ElideRight
                 }
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: qsTr("Security: %1%2").arg(network.modelData.security || qsTr("Open")).arg(network.modelData.active ? qsTr(" • Connected") : Nmcli.hasSavedProfile(network.modelData.ssid) ? qsTr(" • Saved") : "")
-                    color: Colours.palette.m3outline
+                    text: {
+                        const status = network.joining ? I18n.t("Connecting...") : network.modelData.active ? I18n.t("Connected")
+                            : Nmcli.hasSavedProfile(network.modelData.ssid) ? I18n.t("Saved") : "";
+                        const security = network.modelData.security || (I18n.isTurkish ? "Açık ağ" : "Open network");
+                        return [status, security, network.band].filter(Boolean).join(" · ");
+                    }
+                    color: Colours.palette.m3onSurfaceVariant
                     font: Tokens.font.label.small
                     elide: Text.ElideRight
                 }
             }
 
+            StyledText {
+                visible: root.width >= 390
+                text: I18n.isTurkish ? "%" + network.modelData.strength : network.modelData.strength + "%"
+                color: network.modelData.active ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
+                font: Tokens.font.label.small
+                opacity: network.textOpacity
+            }
+
             AnimLoader {
-                sourceComp: Nmcli.connectingSsid() === network.modelData.ssid ? loadingComp : iconComp
+                sourceComp: network.joining ? loadingComp : iconComp
 
                 Component {
                     id: iconComp
@@ -143,19 +178,11 @@ ItemList {
         }
     }
 
-    StyledProgressBar {
-        id: scanningIndicator
-
+    Loader {
+        anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.margins: 1
-        implicitHeight: Nmcli.scanning ? Tokens.rounding.extraSmall : 0
-        indeterminate: true
-
-        Behavior on implicitHeight {
-            Anim {
-                type: Anim.DefaultEffects
-            }
-        }
+        active: Nmcli.scanning && root.width > 0 && root.list.count > 0
+        sourceComponent: StyledProgressBar { indeterminate: true }
     }
 }

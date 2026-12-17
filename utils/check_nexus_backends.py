@@ -128,6 +128,25 @@ for(const security of ["","OWE"])
  handleConnect({...ap,security,isSecure:!!security},()=>assert.fail("unexpected prompt"));
 assert.equal(calls.length,4);
 '''))
+cases.append((methods("services/Nmcli.qml", ["fields"]) + "\n" +
+              methods("modules/nexus/pages/network/SavedNetworksPage.qml", ["parseSavedWifi", "connectProfile"]), r'''
+Nmcli={fields};
+const entries=parseSavedWifi("Lab\\:A:one:802-11-wireless\nCable:skip:ethernet\nLab\\:A:two:wifi\n");
+assert.deepEqual(entries.map(e=>[e.name,e.uuid]),[["Lab:A","one"],["Lab:A","two"]]);
+let complete;
+Nmcli={fields,savedSecurityFor:()=>"wpa-psk",connectWireless:(ssid,pw,ap,cb,uuid)=>{
+ assert.equal(uuid,"two"); complete=cb;
+}};
+nState={subPageIdxStack:[6],openSubPage:i=>nState.subPageIdxStack.push(i)};
+visible=true;
+connectProfile("two","Lab:A");
+complete({needsPassword:true});
+assert.equal(nState.pendingPasswordNetwork.uuid,"two");
+assert.deepEqual(nState.subPageIdxStack,[6,7]);
+nState.subPageIdxStack=[];
+complete({needsPassword:true});
+assert.equal(nState.subPageIdxStack.length,0);
+'''))
 cases.append((methods("services/CaptivePortal.qml",["check","openLogin"]), r'''
 let checks=[],opened=[];
 Object.assign(root,{connected:true,device:"wifi-test",revision:0,

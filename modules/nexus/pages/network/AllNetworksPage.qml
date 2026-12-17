@@ -34,8 +34,10 @@ PageBase {
             implicitHeight: headerLayout.implicitHeight + Tokens.padding.medium * 2
             first: true
 
-            RowLayout {
+            GridLayout {
                 id: headerLayout
+                columns: root.cappedWidth < 590 ? 2 : 6
+                uniformCellWidths: columns === 2
 
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -44,14 +46,17 @@ PageBase {
                 anchors.rightMargin: Tokens.padding.large
                 anchors.verticalCenterOffset: 1
 
-                spacing: Tokens.spacing.extraSmall / 2
+                columnSpacing: Tokens.spacing.extraSmall / 2
+                rowSpacing: Tokens.spacing.extraSmall / 2
 
                 StyledText {
+                    visible: headerLayout.columns > 2
                     text: qsTr("Filters")
                     font: Tokens.font.title.small
                 }
 
                 Item {
+                    visible: headerLayout.columns > 2
                     Layout.fillWidth: true
                 }
 
@@ -141,6 +146,7 @@ PageBase {
     component FilterButton: IconTextButton {
         id: filter
 
+        Layout.fillWidth: headerLayout.columns === 2
         property int filterState // 0 = default, 1 = on, 2 = negate
 
         function filter(ap: Nmcli.AccessPoint): bool {
