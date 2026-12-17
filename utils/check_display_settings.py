@@ -94,8 +94,11 @@ with tempfile.TemporaryDirectory() as folder:
         configuration = runtime/'.config/caelestia/monitor-overrides.tsv'
         configuration.parent.mkdir(parents=True)
         configuration.write_text('DP-9\tpreferred\tauto\t1\t0\neDP-1\t1920x1080@60.03\t0x0\t1\t0\t0\t\nHDMI-A-1\t2560x1440@59.95\t1920x0\t1\t1\t1\tDP-9\n')
-        parser = (Path.home()/'.config/hypr/hyprland.lua').read_text().split('local monitor_overrides =',1)[1].split('-- Configs',1)[0]
-        lua = 'local home = ' + json.dumps(str(runtime)) + '; local rows={}; hl={monitor=function(row) rows[#rows+1]=row end};\nlocal monitor_overrides =' + parser + '''
+        source = Path(__file__).resolve().parents[1]/'config/hypr/hyprland.lua'
+        if not source.exists():
+            source = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'hypr/hyprland.lua'
+        parser = source.read_text().split('local monitor_overrides =',1)[1].split('-- Configs',1)[0]
+        lua = 'local home = ' + json.dumps(str(runtime)) + '; local configHome = home .. "/.config"; local rows={}; hl={monitor=function(row) rows[#rows+1]=row end};\nlocal monitor_overrides =' + parser + '''
 assert(#rows==3)
 assert(rows[1].output=='DP-9' and rows[1].disabled==false and rows[1].mirror==nil)
 assert(rows[2].output=='eDP-1' and rows[2].disabled==true and rows[2].mirror==nil)
