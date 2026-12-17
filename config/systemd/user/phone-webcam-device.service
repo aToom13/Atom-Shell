@@ -1,0 +1,15 @@
+[Unit]
+Description=Keep the S25 Ultra virtual camera device available
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/phone-control webcam device-watch --interval 3
+ExecStop=%h/.local/bin/phone-control webcam device-stop
+Restart=always
+RestartSec=3
+KillMode=mixed
+
+[Install]
+WantedBy=graphical-session.target

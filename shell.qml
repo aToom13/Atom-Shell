@@ -56,11 +56,20 @@ ShellRoot {
     ServiceLoader {}
 
     Background {}
-    Drawers {}
+    Drawers {
+        id: drawers
+    }
+
+    Binding {
+        target: ShellState
+        property: "drawers"
+        value: drawers
+    }
     HibernationDialogs {
         hibernation: root.hibernation
     }
     AreaPicker {}
+    ClipboardPanel { locked: lock.lock.locked }
     Lock {
         id: lock
     }

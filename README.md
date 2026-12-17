@@ -80,6 +80,10 @@ Alternatively, you can run `./install.sh` with granular command-line flags:
 ./install.sh --non-interactive --config-mode merge
 ```
 
+The installer lists paths before deletion and requires explicit approval. Unattended installation stops if it would delete files.
+
+`./update.sh --check` checks the tracked branch or the same branch name on `origin` when no upstream is configured. Use `--branch NAME` to select the source branch. Updates only fast-forward. If tests or installation fail, the updater attempts to restore the previous commit and backed-up files. Rollback excludes Nix profiles and service state.
+
 ### Post-Installation & Health Check
 
 Run the built-in diagnostic tool to check dependencies and report missing integrations:

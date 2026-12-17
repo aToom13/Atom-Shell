@@ -67,7 +67,7 @@ with tempfile.TemporaryDirectory(prefix="autostart-check-") as temporary:
         startup.main(["add-app", "sample.desktop"])
         parser = startup.read(startup.entry_path("sample.desktop"))
         assert parser["Desktop Entry"]["X-AtomShell-Terminal"] == "true"
-        assert parser["Desktop Entry"]["Exec"].startswith("/usr/bin/kitty -e ")
+        assert 'default_apps.py" launch Terminal -- ' in parser["Desktop Entry"]["Exec"]
         assert parser["Desktop Entry"]["Path"] == "/tmp"
         assert "OnlyShowIn" not in parser["Desktop Entry"]
         startup.main(["save", "sample.desktop", "Renamed", "/usr/bin/true"])
@@ -88,7 +88,7 @@ with tempfile.TemporaryDirectory(prefix="autostart-check-") as temporary:
         assert not item["enabled"] and item["terminal"] and item["directory"] == str(base)
         assert item["command"] == "/usr/bin/true"
         startup.main(["toggle", identifier, "true"])
-        assert startup.read(startup.entry_path(identifier))["Desktop Entry"]["Exec"] == "/usr/bin/kitty -e /usr/bin/true"
+        assert startup.read(startup.entry_path(identifier))["Desktop Entry"]["Exec"].endswith('default_apps.py" launch Terminal -- /usr/bin/true')
         options = json.dumps(dict(directory="", terminal=False, enabled=True))
         startup.main(["save", identifier, "Plain", "/usr/bin/true", options])
         assert "X-AtomShell-Command" not in startup.read(startup.entry_path(identifier))["Desktop Entry"]

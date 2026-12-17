@@ -142,7 +142,7 @@ PageBase {
                 icon: "tune"
                 text: qsTr("Advanced mixer")
                 type: ButtonBase.Filled
-                onClicked: Quickshell.execDetached(GlobalConfig.general.apps.audio)
+                onClicked: Quickshell.execDetached(["python3", `${Quickshell.shellDir}/utils/default_apps.py`, "launch", "Audio settings"])
             }
             IconTextButton {
                 icon: "restart_alt"

@@ -25,12 +25,20 @@ Scope {
     readonly property var output: Quickshell.screens.find(s => s.name === target?.monitor?.name) ?? null
     readonly property bool gameFocused: !!target && !!output && !GameProfiles.captureSuspended
     readonly property bool active: gameFocused && (prefs.hudEnabled ?? true)
-        && ((prefs.hudFps ?? true) || prefs.hudCpu || prefs.hudRam || prefs.hudTemperature)
+        && ((prefs.hudFps ?? true) || prefs.hudCpu || prefs.hudGpu || prefs.hudRam || prefs.hudTemperature || prefs.hudGpuTemperature)
     property var sample: null
     property string error
+    readonly property string fpsText: root.sample?.fps != null ? "FPS " + Math.round(root.sample.fps)
+        : !root.target?.lastIpcObject.xwayland ? I18n.t("FPS unavailable on native Wayland")
+        : root.error || I18n.t("Waiting for game frames…")
+    readonly property string frameGenerationText: !GameProfiles.captureInfo?.active ? I18n.t("Frame generation standby")
+        : GameProfiles.captureStats ? I18n.t("Delivered %1 FPS", Math.round(GameProfiles.captureStats.shown))
+        : GameProfiles.captureStatsTimedOut ? I18n.t("Frame generation stats unavailable")
+        : I18n.t("Measuring frame generation…")
     onTargetChanged: { sample = null; error = ""; }
 
     ServiceRef { service: root.active && (root.prefs.hudCpu || root.prefs.hudTemperature) ? Cpu : null }
+    ServiceRef { service: root.active && (root.prefs.hudGpu || root.prefs.hudGpuTemperature) ? Gpu : null }
     ServiceRef { service: root.active && root.prefs.hudRam ? Memory : null }
 
     Process {
@@ -43,7 +51,7 @@ Scope {
             onRead: line => {
                 try {
                     root.sample = JSON.parse(line);
-                    root.error = "";
+                    root.error = root.sample.error || "";
                     if (root.sample.fps != null)
                         GameProfiles.reportGameFps(root.sample.fps);
                 }
@@ -91,18 +99,18 @@ Scope {
                 spacing: 2
                 Reading {
                     visible: root.prefs.hudFps ?? true
-                    text: root.sample?.fps != null ? ("FPS " + Math.round(root.sample.fps)) : "FPS —"
+                    text: root.fpsText
                     color: Colours.palette.m3primary
                 }
                 Reading {
                     visible: (root.prefs.hudFps ?? true) && GameProfiles.captureRunning
-                    text: !GameProfiles.captureInfo?.active ? I18n.t("Frame generation standby")
-                        : GameProfiles.captureStats ? I18n.t("Delivered %1 FPS", Math.round(GameProfiles.captureStats.shown))
-                        : I18n.t("Measuring frame generation…")
+                    text: root.frameGenerationText
                 }
                 Reading { visible: !!root.prefs.hudCpu; text: qsTr("CPU  %1%").arg(Math.round(Cpu.percentage * 100)) }
+                Reading { visible: !!root.prefs.hudGpu && Gpu.type !== Gpu.None; text: qsTr("GPU  %1%").arg(Math.round(Gpu.percentage * 100)) }
                 Reading { visible: !!root.prefs.hudRam; text: qsTr("RAM  %1% · %2 GB").arg(Math.round(Memory.percentage * 100)).arg((Memory.used / 1048576).toFixed(1)) }
                 Reading { visible: !!root.prefs.hudTemperature; text: Cpu.temperature > 0 ? qsTr("CPU  %1 °C").arg(Math.round(Cpu.temperature)) : qsTr("CPU  — °C") }
+                Reading { visible: !!root.prefs.hudGpuTemperature && Gpu.type !== Gpu.None; text: Gpu.temperature > 0 ? qsTr("GPU  %1 °C").arg(Math.round(Gpu.temperature)) : qsTr("GPU  — °C") }
             }
         }
     }
@@ -115,6 +123,7 @@ Scope {
         function status(): string {
             return JSON.stringify({ active: root.active, title: root.target?.title, position: root.prefs.hudPosition ?? "top-right",
                 fps: root.sample?.fps ?? null, source: root.sample?.source ?? "", counterRunning: counter.running,
+                fpsText: root.fpsText, frameGenerationText: root.frameGenerationText,
                 cpu: Cpu.percentage, ram: Memory.percentage, temperature: Cpu.temperature, error: root.error,
                 nativeWaylandFpsSupported: false, inputPassthrough: true, x: hud.margins.left, y: hud.margins.top,
                 focused: root.focused?.title, suspended: GameProfiles.captureSuspended, settings: root.prefs });

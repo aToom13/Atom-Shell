@@ -71,7 +71,7 @@ network_info() {
 
 resolve_name() {
     local ip=$1 name
-    name=$(timeout 1 kdeconnect-cli -a 2>/dev/null | sed -n "s/^- \(.*\): .* on ${ip//./\\.} via .*/\1/p" | head -n 1 || true)
+    name=$(LC_ALL=C.UTF-8 timeout 1 kdeconnect-cli -a 2>/dev/null | sed -n "s/^- \(.*\): .* on ${ip//./\\.} via .*/\1/p" | head -n 1 || true)
     [[ -n "$name" ]] || name=$(timeout 1 getent hosts "$ip" 2>/dev/null | awk 'NR==1 {print $2}' || true)
     [[ -n "$name" ]] || name=$(timeout 1 avahi-resolve-address "$ip" 2>/dev/null | awk 'NR==1 {print $2}' || true)
     printf '%s' "${name:-Unknown device}"

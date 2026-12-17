@@ -50,7 +50,7 @@ QtObject {
     }
 
     readonly property Timer timer: Timer {
-        running: true
+        running: notif.expireTimeout !== 0 || notif.hints?.value === undefined || notif.hasFullscreen
         interval: notif.expireTimeout > 0 ? notif.expireTimeout : notif.hasFullscreen ? GlobalConfig.notifs.fullscreenExpireTimeout : GlobalConfig.notifs.defaultExpireTimeout
         onTriggered: {
             // Always expire if the active workspace has a fullscreen window

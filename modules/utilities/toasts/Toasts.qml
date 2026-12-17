@@ -14,6 +14,10 @@ Item {
     property bool flag
 
     function shouldShowToast(toast: Toast): bool {
+        if (toast.title === "Çalışma" && toast.icon === "timer" && WorkService.state.settings.remindersBypass)
+            return true;
+        if (WorkService.muteToasts)
+            return toast.type === Toast.Warning || toast.type === Toast.Error;
         if (GameMode.muteToasts)
             return toast.type === Toast.Warning || toast.type === Toast.Error;
         if (!Notifs.hasFullscreen())

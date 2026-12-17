@@ -15,6 +15,7 @@ StyledRect {
     required property color accent
     required property real usage
     required property real temperature
+    property string temperatureLabel: ""
 
     color: Colours.tPalette.m3surfaceContainer
     radius: Tokens.rounding.extraLarge
@@ -95,6 +96,12 @@ StyledRect {
             StyledText {
                 text: `${Math.ceil(GlobalConfig.services.useFahrenheitPerformance ? root.temperature * 1.8 + 32 : root.temperature)}°${GlobalConfig.services.useFahrenheitPerformance ? "F" : "C"}`
                 font: Tokens.font.body.builders.medium.build()
+            }
+
+            StyledText {
+                visible: root.temperatureLabel !== ""
+                text: root.temperatureLabel
+                color: Colours.palette.m3onSurfaceVariant
             }
         }
 

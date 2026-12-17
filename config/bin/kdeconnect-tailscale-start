@@ -25,7 +25,13 @@ if [ -n "$android_ips" ]; then
             paste -sd, -
     )
     kwriteconfig6 --file "$config_file" --group General --key customDevices "$combined"
+    if command -v busctl >/dev/null 2>&1 && busctl --user list 2>/dev/null | grep -q '^org\.kde\.kdeconnect '; then
+        IFS=',' read -r -a device_ips <<< "$combined"
+        if [ "${#device_ips[@]}" -gt 0 ]; then
+            busctl --user set-property org.kde.kdeconnect /modules/kdeconnect org.kde.kdeconnect.daemon customDevices as "${#device_ips[@]}" "${device_ips[@]}" >/dev/null 2>&1 || true
+        fi
+    fi
 fi
 
 # Bu komut D-Bus uzerinden kdeconnectd'yi de otomatik baslatir.
-kdeconnect-cli --refresh >/dev/null 2>&1 || true
+LC_ALL=C.UTF-8 kdeconnect-cli --refresh >/dev/null 2>&1 || true

@@ -80,6 +80,10 @@ Alternatif olarak, `./install.sh` betiğini parametrelerle çalıştırabilirsin
 ./install.sh --non-interactive --config-mode merge
 ```
 
+Kurucu silinecek yolları önceden listeler. Silme işlemi açık onay gerektirir. Etkileşimsiz kurulum böyle bir durumda durur.
+
+`./update.sh --check` izlenen uzak dalı denetler. İzleme ayarı yoksa `origin` üzerindeki aynı adlı dalı kullanır. `--branch DAL` güncelleme kaynağını seçer. Güncelleme yalnızca ileri sarma yapar. Test veya kurulum başarısız olursa önceki commit’e ve yedeklenen dosyalara dönüşü dener. Nix profili ve servis durumu bu kapsamın dışındadır.
+
 ### Kurulum Sonrası Sağlık Denetimi
 
 Bağımlılıkları kontrol etmek ve eksik entegrasyonları görmek için tanılama komutunu çalıştırın:

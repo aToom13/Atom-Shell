@@ -4,7 +4,7 @@
 USER_NAME="${USER:-$(id -un)}"
 MEDIA_DIR="/run/media/$USER_NAME"
 PIPE="/run/user/$(id -u)/usb-event"
-mkdir -p "$MEDIA_DIR"
+mkdir -p "$MEDIA_DIR" 2>/dev/null || true
 
 # FIFO pipe oluştur (sadece yoksa, her seferinde silme — udev yarışmasın)
 if [ ! -p "$PIPE" ]; then

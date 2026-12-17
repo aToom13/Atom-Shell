@@ -30,22 +30,24 @@ PageBase {
     }
 
     function activeVpnProvider(): string {
-        return GlobalConfig.utilities.vpn.provider.find(provider => typeof provider === "object" && provider.enabled)?.name ?? "none";
+        return VPN.selectedProvider ? VPN.providerName : "";
     }
 
     function setVpnProvider(name: string): void {
-        if (name === "none") {
-            GlobalConfig.utilities.vpn.enabled = false;
-            GlobalConfig.utilities.vpn.provider = [];
-            return;
+        let index = GlobalConfig.utilities.vpn.provider.findIndex(provider => typeof provider === "object" && provider.name === name);
+        if (index < 0) {
+            const adapter = VPN.adapters.find(provider => provider.name === name);
+            VPN.addProvider({ name, displayName: typeof adapter?.display === "string" ? adapter.display : name, interface: name === "wireguard" ? "wg0" : "" });
+            index = GlobalConfig.utilities.vpn.provider.length - 1;
         }
-        const existing = GlobalConfig.utilities.vpn.provider.find(provider => typeof provider === "object" && provider.name === name);
-        GlobalConfig.utilities.vpn.provider = [{
-            name,
-            enabled: true,
-            interface: existing?.interface ?? (name === "wireguard" ? "wg0" : "")
-        }];
-        GlobalConfig.utilities.vpn.enabled = true;
+        VPN.setActiveProvider(index);
+    }
+
+    function setWireguardInterface(value: string): void {
+        const providers = GlobalConfig.utilities.vpn.provider;
+        const index = providers.findIndex(provider => provider.id === VPN.selectedProvider);
+        if (index < 0) return;
+        VPN.updateProvider(index, Object.assign({}, providers[index], { interface: value.trim() || "wg0" }));
     }
 
     function addPlayerAlias(from: string, to: string): void {
@@ -92,13 +94,13 @@ PageBase {
     readonly property list<string> gpuValues: ["", "NVIDIA", "GENERIC", "None"]
 
     readonly property list<MenuItem> vpnItems: [
-        MenuItem { text: qsTr("Disabled") },
         MenuItem { text: "WireGuard" },
         MenuItem { text: "Tailscale" },
         MenuItem { text: "NetBird" },
-        MenuItem { text: "Cloudflare WARP" }
+        MenuItem { text: "Cloudflare WARP" },
+        MenuItem { text: "Proton VPN" }
     ]
-    readonly property list<string> vpnValues: ["none", "wireguard", "tailscale", "netbird", "warp"]
+    readonly property list<string> vpnValues: ["wireguard", "tailscale", "netbird", "warp", "proton"]
 
     function gpuKeyToIndex(key: string): int {
         const u = (key ?? "").trim().toUpperCase();
@@ -110,6 +112,8 @@ PageBase {
             return 2;
         return 3; // None
     }
+
+    readonly property MenuItem autoPlayerItem: MenuItem { text: qsTr("Auto") }
 
     title: qsTr("Services")
 
@@ -212,11 +216,14 @@ PageBase {
         SelectRow {
             label: qsTr("Default player")
             subtext: qsTr("Preferred media player when several are open")
-            menuItems: playerVariants.instances
-            active: menuItems.find(i => i.text === GlobalConfig.services.defaultPlayer) ?? null
+            menuItems: [autoPlayerItem, ...playerVariants.instances]
+            active: GlobalConfig.services.defaultPlayer ? menuItems.find(i => i.text === GlobalConfig.services.defaultPlayer) ?? null : autoPlayerItem
             fallbackIcon: "music_note"
             fallbackText: GlobalConfig.services.defaultPlayer || qsTr("Auto")
-            onSelected: item => GlobalConfig.services.defaultPlayer = item.text
+            onSelected: item => {
+                Players.manualActive = null;
+                GlobalConfig.services.defaultPlayer = item === autoPlayerItem ? "" : item.text;
+            }
         }
 
         Repeater {
@@ -364,7 +371,9 @@ PageBase {
             label: qsTr("Provider")
             subtext: qsTr("Provider used by the utilities quick toggle")
             menuItems: root.vpnItems
-            active: root.vpnItems[Math.max(0, root.vpnValues.indexOf(root.activeVpnProvider()))]
+            active: root.vpnItems[root.vpnValues.indexOf(root.activeVpnProvider())] ?? null
+            fallbackText: qsTr("Select provider")
+            enabled: !VPN.connecting && !VPN.disconnecting
             onSelected: item => root.setVpnProvider(root.vpnValues[root.vpnItems.indexOf(item)])
         }
         ConnectedRect {
@@ -384,9 +393,9 @@ PageBase {
                     Layout.fillWidth: true
                     placeholderText: qsTr("WireGuard interface (for example wg0)")
                     leadingIcon: "vpn_key"
-                    text: GlobalConfig.utilities.vpn.provider[0]?.interface ?? "wg0"
+                    text: VPN.interfaceName || "wg0"
                     onAccepted: {
-                        GlobalConfig.utilities.vpn.provider = [{ name: "wireguard", enabled: true, interface: text.trim() || "wg0" }];
+                        root.setWireguardInterface(text);
                         focus = false;
                     }
                 }

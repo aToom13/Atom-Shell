@@ -18,7 +18,6 @@ PageBase {
     property string connectivity: qsTr("Checking…")
     property string networkState: ""
     property list<var> vpnProfiles: []
-    property list<var> savedWifiProfiles: []
     property list<string> activeVpnUuids: []
     property bool vpnBusy
     property string vpnMessage: ""
@@ -37,9 +36,8 @@ PageBase {
     property bool diagnosing
     property string diagnosticResult
     property bool networkActionBusy
-    property string pendingForgetUuid
-    property string pendingForgetName
-    property bool showAllSavedNetworks
+    property bool detailsExpanded
+    readonly property string wiredHint: I18n.isTurkish ? "Tarayıcı kablolu bağlantıyı kullanabilir" : "Your browser may use Ethernet"
     readonly property bool connectionActive: networkState === "connected" || Nmcli.isConnected
     readonly property string currentDevice: activeDevice || Nmcli.activeInterface
     readonly property string currentConnection: activeConnection || Nmcli.activeConnection
@@ -53,7 +51,7 @@ PageBase {
 
     function refreshStatus(): void {
         Nmcli.refreshStatus(() => {});
-        statusProc.running = vpnProc.running = activeVpnProc.running = savedWifiProc.running = true;
+        statusProc.running = vpnProc.running = activeVpnProc.running = true;
     }
 
     function parseStatus(text: string): void {
@@ -107,37 +105,13 @@ PageBase {
         vpnAction.running = true;
     }
 
-    function parseSavedWifi(text: string): list<var> {
-        return text.trim().split("\n").filter(line => line).map(line => {
-            const match = line.match(/^(.*):([0-9a-fA-F-]{36}):([^:]+)$/);
-            return match ? { name: match[1].replace(/\\:/g, ":"), uuid: match[2], type: match[3] } : null;
-        }).filter(item => item && item.type === "802-11-wireless");
-    }
-
-    function forgetNetwork(uuid: string): void {
-        const profile = savedWifiProfiles.find(item => item.uuid === uuid);
-        if (!uuid || !profile)
-            return;
-        pendingForgetUuid = uuid;
-        pendingForgetName = profile.name;
-    }
-
-    function confirmForgetNetwork(): void {
-        if (!pendingForgetUuid)
-            return;
-        forgetProc.command = ["nmcli", "connection", "delete", "uuid", pendingForgetUuid];
-        pendingForgetUuid = "";
-        pendingForgetName = "";
-        forgetProc.running = true;
-    }
-
     title: qsTr("Network")
 
     Component.onCompleted: refreshStatus()
 
     property Process statusProcess: Process {
         id: statusProc
-        command: [`${Paths.home}/.config/hypr/scripts/network-diagnostics.sh`, "status"]
+        command: [`${Paths.configHome}/hypr/scripts/network-diagnostics.sh`, "status"]
         stdout: StdioCollector { onStreamFinished: root.parseStatus(text) }
     }
 
@@ -153,22 +127,6 @@ PageBase {
         stdout: StdioCollector { onStreamFinished: root.activeVpnUuids = text.trim().split("\n").filter(v => v) }
     }
 
-    property Process savedWifiProcess: Process {
-        id: savedWifiProc
-        command: ["nmcli", "-t", "-f", "NAME,UUID,TYPE", "connection", "show"]
-        stdout: StdioCollector { onStreamFinished: root.savedWifiProfiles = root.parseSavedWifi(text) }
-    }
-
-    property Process forgetProcess: Process {
-        id: forgetProc
-        stdout: StdioCollector { id: forgetOutput }
-        stderr: StdioCollector { id: forgetError }
-        onExited: code => {
-            Toaster.toast(code === 0 ? qsTr("Saved network removed") : qsTr("Network error"), (code === 0 ? forgetOutput.text : forgetError.text).trim() || qsTr("Connection profile updated"), code === 0 ? "delete" : "error");
-            root.refreshStatus();
-        }
-    }
-
     property Process vpnActionProcess: Process {
         id: vpnAction
         stdout: StdioCollector { onStreamFinished: root.vpnMessage = text.trim() }
@@ -182,7 +140,7 @@ PageBase {
 
     property Process diagnosticProcess: Process {
         id: diagnosticProc
-        command: [`${Paths.home}/.config/hypr/scripts/network-diagnostics.sh`, "diagnose"]
+        command: [`${Paths.configHome}/hypr/scripts/network-diagnostics.sh`, "diagnose"]
         stdout: StdioCollector { onStreamFinished: root.diagnosticResult = text.trim() }
         stderr: StdioCollector { onStreamFinished: if (text.trim()) root.diagnosticResult = text.trim() }
         onExited: root.diagnosing = false
@@ -205,191 +163,6 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        SectionHeader {
-            first: true
-            text: qsTr("Current connection")
-        }
-
-        ConnectedRect {
-            Layout.fillWidth: true
-            first: true
-            last: true
-            implicitHeight: connectionSummary.implicitHeight + Tokens.padding.large * 2
-            color: Colours.layer(root.connectionActive ? Colours.palette.m3primaryContainer : Colours.palette.m3errorContainer, 2)
-            RowLayout {
-                id: connectionSummary
-                anchors.fill: parent
-                anchors.margins: Tokens.padding.large
-                spacing: Tokens.spacing.large
-                MaterialIcon {
-                    text: root.connectionActive ? root.activeType === "wifi" ? Icons.getNetworkIcon(Number(root.wifiSignal || 0)) : "lan" : "public_off"
-                    color: root.connectionActive ? Colours.palette.m3primary : Colours.palette.m3error
-                    fontStyle: Tokens.font.icon.extraLarge
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 0
-                    StyledText { Layout.fillWidth: true; text: root.currentConnection || qsTr("No active connection"); font: Tokens.font.title.medium; elide: Text.ElideRight }
-                    StyledText { Layout.fillWidth: true; text: root.currentDevice ? qsTr("%1 • %2 • internet: %3").arg(root.currentDevice).arg(root.activeType || qsTr("network")).arg(root.connectivity) : qsTr("NetworkManager: %1").arg(root.networkState || qsTr("Disconnected")); color: Colours.palette.m3outline; font: Tokens.font.body.small; elide: Text.ElideRight }
-                }
-                IconButton { icon: "refresh"; type: IconButton.Text; onClicked: root.refreshStatus() }
-            }
-        }
-
-        InfoRow {
-            first: true
-            icon: "pin_drop"
-            label: qsTr("IPv4 address")
-            subtext: root.macAddress ? qsTr("MAC %1 • MTU %2").arg(root.macAddress).arg(root.mtu) : ""
-            value: root.ipv4Address || qsTr("None")
-        }
-
-        InfoRow {
-            icon: "router"
-            label: qsTr("Gateway")
-            value: root.gateway || qsTr("None")
-        }
-
-        InfoRow {
-            icon: "dns"
-            label: qsTr("DNS servers")
-            value: root.dnsServers || qsTr("None")
-        }
-
-        InfoRow {
-            visible: root.activeType === "wifi"
-            last: root.activeType === "wifi"
-            icon: "network_check"
-            label: qsTr("Wi-Fi link")
-            subtext: qsTr("%1 security • channel %2").arg(root.wifiSecurity || qsTr("Unknown")).arg(root.wifiChannel || qsTr("Unknown"))
-            value: root.wifiSignal ? qsTr("%1% • %2").arg(root.wifiSignal).arg(root.wifiRate) : root.wifiRate
-        }
-
-        ConnectedRect {
-            visible: root.activeType === "wifi" && (CaptivePortal.checking || CaptivePortal.available)
-            Layout.topMargin: Tokens.spacing.medium
-            implicitHeight: portalLayout.implicitHeight + Tokens.padding.large * 2
-
-            RowLayout {
-                id: portalLayout
-
-                anchors.fill: parent
-                anchors.margins: Tokens.padding.large
-                spacing: Tokens.spacing.large
-
-                MaterialIcon {
-                    text: CaptivePortal.available ? "wifi_tethering" : "sync"
-                    animate: CaptivePortal.checking && !CaptivePortal.available
-                    fontStyle: Tokens.font.icon.extraLarge
-                    color: Colours.palette.m3primary
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 0
-
-                    StyledText {
-                        text: CaptivePortal.available ? qsTr("Sign in required") : qsTr("Checking sign-in status")
-                        font: Tokens.font.title.small
-                    }
-
-                    StyledText {
-                        Layout.fillWidth: true
-                        text: CaptivePortal.available ? qsTr("This Wi-Fi connection has no full internet access yet.") : qsTr("Looking for this network’s captive portal.")
-                        color: Colours.palette.m3onSurfaceVariant
-                        font: Tokens.font.body.small
-                        wrapMode: Text.WordWrap
-                    }
-                }
-
-                IconTextButton {
-                    visible: CaptivePortal.available
-                    icon: "login"
-                    text: qsTr("Open login page")
-                    type: ButtonBase.Filled
-                    onClicked: CaptivePortal.openLogin()
-                }
-            }
-        }
-
-        InfoRow {
-            visible: root.activeType !== "wifi"
-            last: true
-            icon: "settings_ethernet"
-            label: qsTr("Interface")
-            value: root.currentDevice || qsTr("None")
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: Tokens.spacing.medium
-            spacing: Tokens.spacing.medium
-            IconTextButton {
-                Layout.fillWidth: true
-                icon: root.diagnosing ? "sync" : "troubleshoot"
-                text: root.diagnosing ? qsTr("Testing…") : qsTr("Run diagnostics")
-                type: ButtonBase.Filled
-                disabled: root.diagnosing || !root.currentDevice
-                onClicked: root.runDiagnostics()
-            }
-            IconTextButton {
-                Layout.fillWidth: true
-                icon: "restart_alt"
-                text: qsTr("Reconnect")
-                type: IconTextButton.Tonal
-                disabled: root.networkActionBusy || !root.currentConnection
-                onClicked: root.runNetworkAction(qsTr("Reconnecting %1").arg(root.currentConnection), ["nmcli", "connection", "up", "id", root.currentConnection])
-            }
-            IconButton {
-                icon: "content_copy"
-                type: IconButton.Tonal
-                disabled: !root.currentDevice
-                onClicked: Quickshell.execDetached(["sh", "-c", `printf '%s\n' 'Connection: ${root.currentConnection}' 'Interface: ${root.currentDevice}' 'Address: ${root.ipv4Address}' 'Gateway: ${root.gateway}' 'DNS: ${root.dnsServers}' 'MAC: ${root.macAddress}' | wl-copy`])
-            }
-        }
-
-        ConnectedRect {
-            visible: root.diagnosticResult
-            Layout.fillWidth: true
-            Layout.topMargin: Tokens.spacing.medium
-            first: true
-            last: true
-            implicitHeight: diagnosticsText.implicitHeight + Tokens.padding.large * 2
-            StyledText {
-                id: diagnosticsText
-                anchors.fill: parent
-                anchors.margins: Tokens.padding.large
-                text: root.diagnosticResult
-                wrapMode: Text.WrapAnywhere
-                color: Colours.palette.m3onSurfaceVariant
-                font: Tokens.font.mono.small
-            }
-        }
-
-        SectionHeader { text: qsTr("Local network") }
-
-        RowButton {
-            first: true
-            last: true
-            icon: "lan"
-            text: qsTr("Devices on the local network")
-            subtext: qsTr("Discover devices, names and services with nmap")
-            trailingIcon: "chevron_right"
-            onClicked: root.nState.openSubPage(8)
-        }
-
-        SectionHeader { text: qsTr("Security") }
-
-        RowButton {
-            first: true
-            last: true
-            icon: "security"
-            text: qsTr("Network security")
-            subtext: qsTr("Connection safety, local services and packet inspection")
-            trailingIcon: "chevron_right"
-            onClicked: root.nState.openSubPage(10)
-        }
-
         Timer {
             running: root.visible
             repeat: true
@@ -405,24 +178,237 @@ PageBase {
             onTriggered: Nmcli.rescanWifi()
         }
 
-        Timer {
-            id: wifiScanDelay
+        ConnectedRect {
+            first: true
+            Layout.fillWidth: true
+            implicitHeight: wifiControls.implicitHeight + Tokens.padding.medium * 2
 
-            interval: 100
-            onTriggered: Nmcli.rescanWifi()
+            RowLayout {
+                id: wifiControls
+
+                anchors.fill: parent
+                anchors.margins: Tokens.padding.medium
+                anchors.leftMargin: Tokens.padding.largeIncreased
+                anchors.rightMargin: Tokens.padding.largeIncreased
+                spacing: Tokens.spacing.medium
+
+                StyledText {
+                    Layout.fillWidth: true
+                    text: qsTr("Wi-Fi")
+                    font: Tokens.font.title.medium
+                }
+
+                StyledText {
+                    visible: Nmcli.wifiEnabled && root.cappedWidth > 360 && (!Nmcli.scanError || Nmcli.scanning)
+                    Layout.maximumWidth: root.cappedWidth / 2
+                    elide: Text.ElideRight
+                    text: Nmcli.scanning ? I18n.t("Scanning…") : I18n.t("%1 networks available", Nmcli.networks.length)
+                    color: Colours.palette.m3onSurfaceVariant
+                    font: Tokens.font.label.small
+                }
+
+                IconButton {
+                    icon: "refresh"
+                    type: IconButton.Tonal
+                    isRound: true
+                    Accessible.name: I18n.t("Rescan networks")
+                    disabled: !Nmcli.wifiEnabled || Nmcli.scanning || !!Nmcli.pendingConnection
+                    onClicked: {
+                        Nmcli.rescanWifi();
+                        root.refreshStatus();
+                    }
+                }
+
+                StyledSwitch {
+                    Accessible.name: qsTr("Wi-Fi")
+                    checked: Nmcli.wifiEnabled
+                    onToggled: Nmcli.enableWifi(checked)
+                }
+            }
         }
 
-        Connections {
-            function onWifiEnabledChanged(): void {
-                if (Nmcli.wifiEnabled)
-                    wifiScanDelay.start();
+        RowButton {
+            visible: CaptivePortal.connected && CaptivePortal.available
+            icon: "login"
+            text: qsTr("Sign in required")
+            subtext: root.activeType === "ethernet" ? root.wiredHint : qsTr("Open login page")
+            trailingIcon: "open_in_new"
+            color: Qt.tint(Colours.tPalette.m3surfaceContainer, Qt.alpha(Colours.palette.m3tertiary, 0.12))
+            iconLabel.color: Colours.palette.m3tertiary
+            label.color: Colours.palette.m3tertiary
+            subLabel.color: Colours.palette.m3onSurfaceVariant
+            onClicked: CaptivePortal.openLogin()
+        }
+
+        RowButton {
+            visible: Nmcli.wifiEnabled && !!Nmcli.scanError && !Nmcli.scanning
+            icon: "error_outline"
+            text: I18n.t("Network scan failed")
+            subtext: I18n.t("Rescan networks")
+            label.color: Colours.palette.m3error
+            trailingIcon: "refresh"
+            disabled: !!Nmcli.pendingConnection
+            onClicked: Nmcli.rescanWifi()
+        }
+
+        NetworkList {
+            visible: Nmcli.wifiEnabled && (!Nmcli.scanError || Nmcli.networks.length > 0 || Nmcli.scanning)
+            nState: root.nState
+            limit: GlobalConfig.nexus.maxNetworksShown
+        }
+
+        RowButton {
+            visible: Nmcli.wifiEnabled && GlobalConfig.nexus.maxNetworksShown > 0 && Nmcli.networks.length > GlobalConfig.nexus.maxNetworksShown
+            icon: "expand_content"
+            text: qsTr("Show all networks (%1)").arg(Nmcli.networks.length)
+            trailingIcon: "chevron_right"
+            onClicked: root.nState.openSubPage(5)
+        }
+
+        RowButton {
+            visible: CaptivePortal.connected && !CaptivePortal.available
+            icon: "login"
+            text: qsTr("Open login page")
+            subtext: root.activeType === "ethernet" ? root.wiredHint : ""
+            trailingIcon: "open_in_new"
+            onClicked: CaptivePortal.openLogin()
+        }
+
+        RowButton {
+            last: !Nmcli.wifiEnabled
+            icon: "bookmark"
+            text: qsTr("Saved networks")
+            trailingIcon: "chevron_right"
+            onClicked: root.nState.openSubPage(6)
+        }
+
+        RowButton {
+            visible: Nmcli.wifiEnabled
+            last: true
+            icon: "add"
+            text: qsTr("Add network")
+            trailingIcon: "chevron_right"
+            onClicked: root.nState.openSubPage(2)
+        }
+
+        SectionHeader { text: qsTr("Current connection") }
+
+        RowButton {
+            first: true
+            last: !root.detailsExpanded
+            icon: root.connectionActive ? root.activeType === "wifi" ? "wifi" : "lan" : "public_off"
+            text: root.currentConnection || qsTr("No active connection")
+            subtext: {
+                if (!root.currentDevice) return I18n.t("Not connected");
+                const status = root.connectivity === "full" ? I18n.t("Connected")
+                    : root.connectivity === "portal" ? qsTr("Sign in required")
+                    : root.connectivity === "limited" ? (I18n.isTurkish ? "Sınırlı bağlantı" : "Limited connectivity")
+                    : root.connectivity === "none" ? I18n.t("Not connected") : qsTr("Unknown");
+                return [root.currentDevice, status].join("  ·  ");
+            }
+            trailingIcon: root.detailsExpanded ? "expand_less" : "expand_more"
+            onClicked: root.detailsExpanded = !root.detailsExpanded
+        }
+
+        ColumnLayout {
+            visible: root.detailsExpanded
+            Layout.fillWidth: true
+            spacing: Tokens.spacing.extraSmall / 2
+
+            InfoRow {
+                icon: "pin_drop"
+                label: qsTr("IPv4 address")
+                subtext: root.macAddress ? qsTr("MAC %1 • MTU %2").arg(root.macAddress).arg(root.mtu) : ""
+                value: root.ipv4Address || qsTr("None")
             }
 
-            target: Nmcli
+            InfoRow {
+                icon: "router"
+                label: qsTr("Gateway")
+                value: root.gateway || qsTr("None")
+            }
+
+            InfoRow {
+                icon: "dns"
+                label: qsTr("DNS servers")
+                value: root.dnsServers || qsTr("None")
+            }
+
+            InfoRow {
+                visible: root.activeType === "wifi"
+                last: root.activeType === "wifi"
+                icon: "network_check"
+                label: qsTr("Wi-Fi link")
+                subtext: qsTr("%1 security • channel %2").arg(root.wifiSecurity || qsTr("Unknown")).arg(root.wifiChannel || qsTr("Unknown"))
+                value: root.wifiSignal ? qsTr("%1% • %2").arg(root.wifiSignal).arg(root.wifiRate) : root.wifiRate
+            }
+
+            InfoRow {
+                visible: root.activeType !== "wifi"
+                last: true
+                icon: "settings_ethernet"
+                label: qsTr("Interface")
+                value: root.currentDevice || qsTr("None")
+            }
+
+            GridLayout {
+                columns: root.cappedWidth < 480 ? 1 : 3
+                Layout.fillWidth: true
+                Layout.topMargin: Tokens.spacing.medium
+                columnSpacing: Tokens.spacing.small
+                rowSpacing: Tokens.spacing.small
+                IconTextButton {
+                    Layout.fillWidth: true
+                    icon: root.diagnosing ? "sync" : "troubleshoot"
+                    text: root.diagnosing ? qsTr("Testing…") : qsTr("Run diagnostics")
+                    type: ButtonBase.Filled
+                    disabled: root.diagnosing || !root.currentDevice
+                    onClicked: root.runDiagnostics()
+                }
+                IconTextButton {
+                    Layout.fillWidth: true
+                    icon: "restart_alt"
+                    text: qsTr("Reconnect")
+                    type: IconTextButton.Tonal
+                    disabled: root.networkActionBusy || !root.currentConnection
+                    onClicked: root.runNetworkAction(qsTr("Reconnecting %1").arg(root.currentConnection), ["nmcli", "connection", "up", "id", root.currentConnection])
+                }
+                IconButton {
+                    Layout.alignment: Qt.AlignHCenter
+                    Accessible.name: I18n.t("Copy text")
+                    icon: "content_copy"
+                    type: IconButton.Tonal
+                    disabled: !root.currentDevice
+                    onClicked: Quickshell.execDetached(["wl-copy", "--", [
+                        "Connection: " + root.currentConnection, "Interface: " + root.currentDevice,
+                        "Address: " + root.ipv4Address, "Gateway: " + root.gateway,
+                        "DNS: " + root.dnsServers, "MAC: " + root.macAddress
+                    ].join("\n")])
+                }
+            }
+
+            ConnectedRect {
+                visible: root.diagnosticResult
+                Layout.fillWidth: true
+                Layout.topMargin: Tokens.spacing.medium
+                first: true
+                last: true
+                implicitHeight: diagnosticsText.implicitHeight + Tokens.padding.large * 2
+                StyledText {
+                    id: diagnosticsText
+                    anchors.fill: parent
+                    anchors.margins: Tokens.padding.large
+                    text: root.diagnosticResult
+                    wrapMode: Text.WrapAnywhere
+                    color: Colours.palette.m3onSurfaceVariant
+                    font: Tokens.font.mono.small
+                }
+            }
         }
 
         Loader {
             Layout.fillWidth: true
+            Layout.topMargin: Tokens.spacing.large
             active: Nmcli.hasAvailableEthernet
             visible: active
             asynchronous: true
@@ -433,62 +419,6 @@ PageBase {
             }
         }
 
-        SectionHeader { text: qsTr("Wi-Fi networks") }
-
-        ToggleRow {
-            first: true
-            text: qsTr("Wi-Fi")
-            font: Tokens.font.body.medium
-            horizontalPadding: Tokens.padding.largeIncreased
-            checked: Nmcli.wifiEnabled
-            onToggled: Nmcli.enableWifi(checked)
-        }
-
-        NetworkList {
-            Layout.bottomMargin: Nmcli.wifiEnabled && Nmcli.networks.length > GlobalConfig.nexus.maxNetworksShown ? 0 : -parent.spacing
-            nState: root.nState
-            limit: GlobalConfig.nexus.maxNetworksShown
-
-            Behavior on Layout.bottomMargin {
-                Anim {
-                    type: Anim.DefaultEffects
-                }
-            }
-        }
-
-        // All networks button, only when > max networks
-        RowButton {
-            Layout.preferredHeight: Nmcli.wifiEnabled && Nmcli.networks.length > GlobalConfig.nexus.maxNetworksShown ? implicitHeight : 0
-            clip: true
-
-            icon: "expand_content"
-            text: qsTr("Show all networks (%1)").arg(Nmcli.networks.length)
-            trailingIcon: "chevron_right"
-            onClicked: root.nState.openSubPage(5) // All networks sub-page
-
-            Behavior on Layout.preferredHeight {
-                Anim {
-                    type: Anim.DefaultEffects
-                }
-            }
-        }
-
-        // Saved networks button
-        RowButton {
-            icon: "bookmark"
-            text: qsTr("Saved networks")
-            trailingIcon: "chevron_right"
-            onClicked: root.nState.openSubPage(6) // Saved networks sub-page
-        }
-
-        RowButton {
-            last: true
-            icon: "add"
-            text: qsTr("Add network")
-            disabled: !Nmcli.wifiEnabled
-            onClicked: root.nState.openSubPage(2) // Add network sub-page
-        }
-
         SectionHeader { text: qsTr("Quick VPN providers") }
 
         // ---- Provider-managed VPN -------------------------------------------
@@ -496,6 +426,7 @@ PageBase {
             Layout.fillWidth: true
             first: true
             text: qsTr("VPN")
+            visible: VPN.providerName !== "proton"
             font: Tokens.font.body.medium
             horizontalPadding: Tokens.padding.largeIncreased
             checked: VPN.connected
@@ -518,10 +449,13 @@ PageBase {
 
         ItemList {
             id: providerList
+            objectName: "vpnProviders"
+            first: VPN.providerName === "proton"
 
             showList: true
             placeholderIcon: "add_circle"
             placeholderText: qsTr("No VPN providers configured")
+            visible: VPN.providers.length > 0
 
             model: ScriptModel {
                 values: [...VPN.providers]
@@ -588,6 +522,8 @@ PageBase {
                         StyledText {
                             Layout.fillWidth: true
                             text: {
+                                if (provider.modelData.name === "proton" && !provider.isConnected)
+                                    return I18n.t("Choose countries and servers in the Proton VPN app");
                                 if (!provider.isSelected)
                                     return qsTr("Tap to select");
                                 if (VPN.connecting)
@@ -702,11 +638,28 @@ PageBase {
                         }
                     }
 
+                    IconTextButton {
+                        objectName: "vpnConnect-" + provider.modelData.name
+                        text: provider.modelData.name === "proton" ? I18n.t("Open Proton VPN") : provider.isConnected ? qsTr("Disconnect") : qsTr("Connect")
+                        icon: provider.modelData.name === "proton" ? "open_in_new" : provider.isConnected ? "vpn_key_off" : "vpn_key"
+                        type: IconTextButton.Tonal
+                        disabled: provider.modelData.name !== "proton" && (VPN.connecting || VPN.disconnecting)
+                        onClicked: {
+                            if (provider.modelData.name === "proton")
+                                VPN.openProton();
+                            else if (provider.isConnected)
+                                VPN.disconnect();
+                            else
+                                VPN.connectProvider(provider.modelData.index);
+                        }
+                    }
+
                     IconButton {
                         implicitWidth: implicitHeight + (Tokens.padding.large - padding) * 2
                         type: IconButton.Tonal
                         isRound: true
                         icon: "edit"
+                        visible: provider.modelData.name !== "proton"
                         onClicked: {
                             root.nState.editingVpnIndex = provider.modelData.index;
                             root.nState.openSubPage(4); // Add/edit provider sub-page
@@ -718,112 +671,13 @@ PageBase {
 
         // Add provider
         RowButton {
+            first: VPN.providers.length === 0 && VPN.providerName === "proton"
             last: true
             icon: "add"
             text: qsTr("Add provider")
             onClicked: {
                 root.nState.editingVpnIndex = -1;
                 root.nState.openSubPage(4); // Add/edit provider sub-page
-            }
-        }
-
-        SectionHeader {
-            visible: root.savedWifiProfiles.length > 0
-            text: qsTr("Saved Wi-Fi networks")
-        }
-
-        Repeater {
-            model: root.showAllSavedNetworks ? root.savedWifiProfiles : root.savedWifiProfiles.slice(0, 5)
-
-            delegate: ConnectedRect {
-                required property var modelData
-                required property int index
-                visible: root.savedWifiProfiles.length > 0
-                Layout.fillWidth: true
-                first: index === 0
-                last: index === Math.min(root.savedWifiProfiles.length, root.showAllSavedNetworks ? root.savedWifiProfiles.length : 5) - 1 && root.savedWifiProfiles.length <= 5
-                implicitHeight: savedProfileLayout.implicitHeight + Tokens.padding.medium * 2
-
-                RowLayout {
-                    id: savedProfileLayout
-                    anchors.fill: parent
-                    anchors.margins: Tokens.padding.medium
-                    anchors.leftMargin: Tokens.padding.largeIncreased
-                    anchors.rightMargin: Tokens.padding.largeIncreased
-                    spacing: Tokens.spacing.medium
-                    MaterialIcon { text: "wifi_lock"; color: Colours.palette.m3onSurfaceVariant; fontStyle: Tokens.font.icon.small }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 0
-                        StyledText { Layout.fillWidth: true; text: modelData.name; font: Tokens.font.body.small; elide: Text.ElideRight }
-                        StyledText { Layout.fillWidth: true; text: modelData.name === Nmcli.activeConnection ? qsTr("Connected") : qsTr("Saved profile"); color: Colours.palette.m3outline; font: Tokens.font.label.small }
-                    }
-                    IconButton {
-                        visible: modelData.name !== Nmcli.activeConnection
-                        icon: "play_arrow"
-                        type: IconButton.Text
-                        disabled: root.networkActionBusy
-                        onClicked: root.runNetworkAction(qsTr("Connecting to %1").arg(modelData.name), ["nmcli", "connection", "up", "uuid", modelData.uuid])
-                    }
-                    IconButton {
-                        icon: "visibility"
-                        type: IconButton.Text
-                        onClicked: {
-                            root.nState.selectedSavedWifiProfile = modelData;
-                            root.nState.revealSavedWifiPassword = true;
-                            root.nState.openSubPage(9);
-                        }
-                    }
-                    IconButton {
-                        icon: "qr_code_2"
-                        type: IconButton.Text
-                        onClicked: {
-                            root.nState.selectedSavedWifiProfile = modelData;
-                            root.nState.revealSavedWifiPassword = false;
-                            root.nState.openSubPage(9);
-                        }
-                    }
-                    IconButton {
-                        icon: "edit"
-                        type: IconButton.Text
-                        onClicked: Quickshell.execDetached(["kitty", "--title", qsTr("Edit network profile"), "-e", "nmcli", "connection", "edit", "uuid", modelData.uuid])
-                    }
-                    IconButton {
-                        icon: "delete"
-                        type: IconButton.Text
-                        disabled: modelData.name === Nmcli.activeConnection || forgetProc.running
-                        onClicked: root.forgetNetwork(modelData.uuid)
-                    }
-                }
-            }
-        }
-
-        RowButton {
-            visible: root.savedWifiProfiles.length > 5
-            first: false
-            last: true
-            icon: root.showAllSavedNetworks ? "expand_less" : "expand_more"
-            text: root.showAllSavedNetworks ? qsTr("Show fewer networks") : qsTr("Show %1 more networks").arg(root.savedWifiProfiles.length - 5)
-            trailingIcon: root.showAllSavedNetworks ? "keyboard_arrow_up" : "keyboard_arrow_down"
-            onClicked: root.showAllSavedNetworks = !root.showAllSavedNetworks
-        }
-
-        ConnectedRect {
-            visible: root.pendingForgetUuid
-            Layout.fillWidth: true
-            first: true
-            last: true
-            implicitHeight: forgetConfirmLayout.implicitHeight + Tokens.padding.large * 2
-            color: Colours.layer(Colours.palette.m3errorContainer, 2)
-            RowLayout {
-                id: forgetConfirmLayout
-                anchors.fill: parent
-                anchors.margins: Tokens.padding.large
-                spacing: Tokens.spacing.medium
-                MaterialIcon { text: "warning"; color: Colours.palette.m3error; fontStyle: Tokens.font.icon.medium }
-                StyledText { Layout.fillWidth: true; text: qsTr("Forget saved network %1?").arg(root.pendingForgetName); wrapMode: Text.WordWrap; font: Tokens.font.body.small }
-                TextButton { text: qsTr("Cancel"); type: TextButton.Text; onClicked: { root.pendingForgetUuid = ""; root.pendingForgetName = ""; } }
-                IconTextButton { icon: "delete"; text: qsTr("Forget"); type: ButtonBase.Filled; onClicked: root.confirmForgetNetwork() }
             }
         }
 
@@ -855,7 +709,7 @@ PageBase {
                         StyledText { Layout.fillWidth: true; text: modelData.name; font: Tokens.font.body.small; elide: Text.ElideRight }
                         StyledText { Layout.fillWidth: true; text: root.activeVpnUuids.includes(modelData.uuid) ? qsTr("Connected") : modelData.type === "wireguard" ? qsTr("WireGuard tunnel") : qsTr("VPN profile"); color: Colours.palette.m3outline; font: Tokens.font.label.small }
                     }
-                    IconButton { icon: "edit"; type: IconButton.Text; onClicked: Quickshell.execDetached(["kitty", "--title", qsTr("Edit VPN"), "-e", "nmcli", "connection", "edit", "uuid", modelData.uuid]) }
+                    IconButton { icon: "edit"; type: IconButton.Text; onClicked: Quickshell.execDetached(["python3", `${Quickshell.shellDir}/utils/default_apps.py`, "launch", "Terminal", "--", "nmcli", "connection", "edit", "uuid", modelData.uuid]) }
                     IconTextButton {
                         icon: root.activeVpnUuids.includes(modelData.uuid) ? "vpn_key_off" : "vpn_key"
                         text: root.activeVpnUuids.includes(modelData.uuid) ? qsTr("Disconnect") : qsTr("Connect")
@@ -877,10 +731,12 @@ PageBase {
             value: ""
         }
 
-        RowLayout {
+        GridLayout {
+            columns: root.cappedWidth < 420 ? 1 : 2
             Layout.fillWidth: true
             Layout.topMargin: Tokens.spacing.medium
-            spacing: Tokens.spacing.medium
+            columnSpacing: Tokens.spacing.small
+            rowSpacing: Tokens.spacing.small
             IconTextButton {
                 Layout.fillWidth: true
                 icon: "file_open"
@@ -893,42 +749,42 @@ PageBase {
                 icon: "add"
                 text: qsTr("Create VPN")
                 type: ButtonBase.Filled
-                onClicked: Quickshell.execDetached(["kitty", "--title", qsTr("Create VPN profile"), "-e", "nmtui", "edit"])
+                onClicked: Quickshell.execDetached(["python3", `${Quickshell.shellDir}/utils/default_apps.py`, "launch", "Terminal", "--", "nmtui", "edit"])
             }
         }
 
         SectionHeader { text: qsTr("Advanced") }
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Tokens.spacing.medium
+        RowButton {
+            first: true
+            icon: "lan"
+            text: qsTr("Devices on the local network")
+            subtext: qsTr("Discover devices, names and services with nmap")
+            trailingIcon: "chevron_right"
+            onClicked: root.nState.openSubPage(8)
+        }
 
-            IconTextButton {
-                Layout.fillWidth: true
-                icon: "refresh"
-                text: qsTr("Refresh")
-                type: IconTextButton.Tonal
-                onClicked: {
-                    Nmcli.rescanWifi();
-                    root.refreshStatus();
-                }
-            }
+        RowButton {
+            icon: "security"
+            text: qsTr("Network security")
+            subtext: qsTr("Connection safety, local services and packet inspection")
+            trailingIcon: "chevron_right"
+            onClicked: root.nState.openSubPage(10)
+        }
 
-            IconTextButton {
-                Layout.fillWidth: true
-                icon: "settings_ethernet"
-                text: qsTr("Connection editor")
-                type: ButtonBase.Filled
-                onClicked: Quickshell.execDetached(["sh", "-c", "command -v nm-connection-editor >/dev/null && exec nm-connection-editor || exec kitty --title 'Network Manager' -e nmtui"])
-            }
+        RowButton {
+            icon: "settings_ethernet"
+            text: qsTr("Connection editor")
+            trailingIcon: "open_in_new"
+            onClicked: Quickshell.execDetached(["sh", "-c", "if command -v nm-connection-editor >/dev/null; then exec nm-connection-editor; else exec python3 \"$HOME/.config/quickshell/caelestia/utils/default_apps.py\" launch Terminal -- nmtui; fi"])
+        }
 
-            IconTextButton {
-                Layout.fillWidth: true
-                icon: "cached"
-                text: qsTr("Flush DNS")
-                type: IconTextButton.Tonal
-                onClicked: root.runNetworkAction(qsTr("DNS cache flushed"), ["resolvectl", "flush-caches"])
-            }
+        RowButton {
+            last: true
+            icon: "cached"
+            text: qsTr("Flush DNS")
+            disabled: root.networkActionBusy
+            onClicked: root.runNetworkAction(qsTr("DNS cache flushed"), ["resolvectl", "flush-caches"])
         }
     }
 }

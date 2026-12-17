@@ -1,4 +1,6 @@
 local scheme = require("scheme.current")
+-- Resolve defaults when invoked, including user-remapped application shortcuts.
+local defaultApps = "python3 '" .. (os.getenv("HOME") .. "/.config/quickshell/caelestia/utils/default_apps.py"):gsub("'", "'\\''") .. "' launch "
 
 return {
     ------------------
@@ -6,11 +8,11 @@ return {
     ------------------
 
     -- Apps
-    terminal                   = "kitty",
-    browser                    = "flatpak run app.zen_browser.zen",
-    editor                     = "codium",
-    fileExplorer               = "thunar",
-    audioSettings              = "pavucontrol",
+    terminal                   = defaultApps .. "'Terminal'",
+    browser                    = defaultApps .. "'Web browser'",
+    editor                     = defaultApps .. "'Text files'",
+    fileExplorer               = defaultApps .. "'File manager'",
+    audioSettings              = defaultApps .. "'Audio settings'",
 
     -- Touchpad
     touchpadDisableTyping      = true,
@@ -73,7 +75,7 @@ return {
 
     -- Window Action
     kbMoveWindow               = "SUPER + Z",
-    kbResizeWindow             = "SUPER + X",
+    kbResizeWindow             = "SUPER + SHIFT + Z",
     kbWindowPip                = "SUPER + ALT + P",
     kbPinWindow                = "SUPER + P",
     kbWindowFullscreen         = "SUPER + F",
@@ -82,6 +84,7 @@ return {
     kbCloseWindow              = "SUPER + Q",
 
     -- Special workspaces toggles
+    kbDexWs                    = "SUPER + X",
     kbSpecialWs                = "SUPER + S",
     kbSystemMonitorWs          = "CTRL + SHIFT + Escape",
     kbMusicWs                  = "SUPER + M",

@@ -41,9 +41,9 @@ StyledRect {
     x: implicitWidth
     Component.onCompleted: {
         x = 0;
-        modelData.lock(this);
+        modelData?.lock(this);
     }
-    Component.onDestruction: modelData.unlock(this)
+    Component.onDestruction: modelData?.unlock(this)
 
     Behavior on x {
         Anim {
@@ -60,28 +60,28 @@ StyledRect {
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton
         preventStealing: true
 
-        onEntered: root.modelData.timer.stop()
+        onEntered: root.modelData?.timer.stop()
         onExited: {
             if (!pressed)
-                root.modelData.timer.start();
+                root.modelData?.timer.start();
         }
 
         drag.target: parent
         drag.axis: Drag.XAxis
 
         onPressed: event => {
-            root.modelData.timer.stop();
+            root.modelData?.timer.stop();
             startY = event.y;
             if (event.button === Qt.MiddleButton)
-                root.modelData.close();
+                root.modelData?.close();
         }
         onReleased: event => {
             if (!containsMouse)
-                root.modelData.timer.start();
+                root.modelData?.timer.start();
 
             if (Math.abs(root.x) < root.implicitWidth * Config.notifs.clearThreshold)
                 root.x = 0;
-            else
+            else if (root.modelData)
                 root.modelData.popup = false;
         }
         onPositionChanged: event => {
@@ -95,8 +95,8 @@ StyledRect {
             if (!GlobalConfig.notifs.actionOnClick || event.button !== Qt.LeftButton)
                 return;
 
-            const actions = root.modelData.actions;
-            if (actions.length === 1)
+            const actions = root.modelData?.actions;
+            if (actions?.length === 1)
                 actions[0].invoke();
         }
 
@@ -222,7 +222,7 @@ StyledRect {
                         centerY: progressIndicator.height / 2
 
                         startAngle: -90
-                        sweepAngle: ((root.modelData.hints.value ?? 0) / 100) * 360
+                        sweepAngle: ((root.modelData?.hints?.value ?? 0) / 100) * 360
 
                         Behavior on sweepAngle {
                             Anim {
@@ -312,7 +312,7 @@ StyledRect {
             TextMetrics {
                 id: summaryMetrics
 
-                text: root.modelData.summary
+                text: root.modelData?.summary ?? ""
                 font: summary.font
                 elide: Text.ElideRight
                 elideWidth: expandBtn.x - time.width - timeSep.width - summary.x - root.Tokens.spacing.small * 3
@@ -353,7 +353,7 @@ StyledRect {
 
                 animate: true
                 horizontalAlignment: Text.AlignLeft
-                text: root.modelData.timeStr
+                text: root.modelData?.timeStr ?? ""
                 color: Colours.palette.m3onSurfaceVariant
                 font: Tokens.font.body.small
             }
@@ -370,7 +370,7 @@ StyledRect {
 
                 StateLayer {
                     radius: Tokens.rounding.full
-                    color: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurface
+                    color: root.modelData?.urgency === NotificationUrgency.Critical ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurface
                     onClicked: root.expanded = !root.expanded
                 }
 
@@ -419,7 +419,7 @@ StyledRect {
             TextMetrics {
                 id: bodyPreviewMetrics
 
-                text: root.modelData.body
+                text: root.modelData?.body ?? ""
                 font: bodyPreview.font
                 elide: Text.ElideRight
                 elideWidth: bodyPreview.width
@@ -435,7 +435,7 @@ StyledRect {
 
                 animate: true
                 textFormat: root.bodyTextFormat
-                text: root.modelData.body
+                text: root.modelData?.body ?? ""
                 color: Colours.palette.m3onSurfaceVariant
                 font: Tokens.font.body.small
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
@@ -446,7 +446,8 @@ StyledRect {
                         return;
 
                     Qt.openUrlExternally(link);
-                    root.modelData.popup = false;
+                    if (root.modelData)
+                        root.modelData.popup = false;
                 }
 
                 opacity: root.expanded ? 1 : 0

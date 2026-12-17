@@ -148,8 +148,9 @@ StyledRect {
                     delegate: Toggle {
                         icon: "vpn_key"
                         checked: VPN.connected && VPN.status.state !== "needs-auth" && VPN.status.state !== "error"
-                        enabled: !VPN.connecting && !VPN.disconnecting
-                        isToggle: VPN.status.state !== "needs-auth" && VPN.status.state !== "error"
+                        enabled: VPN.providerName === "proton" || (VPN.selectedProvider.length > 0 && !VPN.connecting && !VPN.disconnecting)
+                        isToggle: VPN.providerName !== "proton" && VPN.status.state !== "needs-auth" && VPN.status.state !== "error"
+                        Accessible.name: VPN.providerName === "proton" ? I18n.t("Open Proton VPN") : qsTr("VPN")
                         inactiveOnColour: Colours.palette.m3onSurfaceVariant
                         onClicked: VPN.toggle()
                     }

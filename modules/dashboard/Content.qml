@@ -8,6 +8,7 @@ import Caelestia
 import Caelestia.Config
 import qs.components
 import qs.components.filedialog
+import qs.services
 
 Item {
     id: root
@@ -46,9 +47,21 @@ Item {
                 iconName: "cloud",
                 text: qsTr("Weather"),
                 enabled: Config.dashboard.showWeather
+            },
+            {
+                component: workComponent,
+                key: "work",
+                iconName: "work_history",
+                text: I18n.isTurkish ? "Çalışma" : "Work",
+                enabled: WorkService.showWorkTab
             }
         ];
         return allTabs.filter(tab => tab.enabled);
+    }
+
+    onDashboardTabsChanged: {
+        if (screenState && screenState.dashboardTab >= dashboardTabs.length)
+            screenState.dashboardTab = 0;
     }
 
     readonly property real nonAnimWidth: view.implicitWidth + viewWrapper.anchors.margins * 2
@@ -56,6 +69,7 @@ Item {
 
     implicitWidth: nonAnimWidth
     implicitHeight: nonAnimHeight
+    readonly property bool workSelected: dashboardTabs[screenState.dashboardTab]?.key === "work"
 
     Tabs {
         id: tabs
@@ -191,6 +205,11 @@ Item {
                 id: weatherComponent
 
                 WeatherTab {}
+            }
+
+            Component {
+                id: workComponent
+                Work { screenState: root.screenState }
             }
 
             Behavior on contentX {

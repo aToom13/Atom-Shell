@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-export PYTHONPATH="${HOME}/Projeler/TeleApp:${HOME}/.local/share/teleapp${PYTHONPATH:+:$PYTHONPATH}"
-exec /usr/bin/python -m teleapp.panel_cli "$@"
+for dir in "${TELEAPP_DIR:-}" "${XDG_DATA_HOME:-$HOME/.local/share}/teleapp" "$HOME/Projeler/TeleApp"; do
+    if [[ -n $dir && -f $dir/teleapp/panel_cli.py ]]; then
+        export PYTHONPATH="$dir${PYTHONPATH:+:$PYTHONPATH}"
+        break
+    fi
+done
+export PYTHONSAFEPATH=1
+exec "${TELEAPP_PYTHON:-python3}" -m teleapp.panel_cli "$@"

@@ -49,12 +49,16 @@ PageBase {
         command: [...root.helper, "list"]
         stdout: StdioCollector {
             onStreamFinished: {
-                try { root.entries = JSON.parse(text); }
+                try {
+                    const entries = JSON.parse(text);
+                    if (!Array.isArray(entries) || !entries.every(entry => typeof entry?.id === "string")) throw new Error();
+                    root.entries = entries;
+                }
                 catch (error) { root.errorText = qsTr("Could not read startup applications"); }
             }
         }
         stderr: StdioCollector { id: listError }
-        onExited: code => { if (code !== 0) root.errorText = listError.text.trim(); }
+        onExited: code => { if (code !== 0) root.errorText = listError.text.trim() || qsTr("Could not read startup applications"); }
     }
 
     property Process actionProcess: Process {
@@ -215,6 +219,7 @@ PageBase {
                 StyledTextField { id: search; Layout.fillWidth: true; placeholderText: qsTr("Search apps"); leadingIcon: "search" }
                     VerticalFadeListView {
                         id: apps
+                        SettingsScroll { view: apps }
                         Layout.fillWidth: true
                         Layout.preferredHeight: 240
                         clip: true
@@ -262,7 +267,7 @@ PageBase {
         ToggleRow {
             id: terminalOption
             first: true
-            text: qsTr("Run in terminal (Kitty)")
+            text: I18n.t("Run in default terminal")
             subtext: qsTr("Show a terminal window for interactive commands")
         }
         ToggleRow {

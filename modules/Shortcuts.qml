@@ -146,6 +146,15 @@ Scope {
                 screenState.dashboardTab = tab;
         }
 
+        function openWork(): void {
+            const state = ShellState.forActive();
+            const index = ShellState.componentsForActive()?.panels.dashboard.workTabIndex ?? -1;
+            if (state && index >= 0 && !root.hasFullscreen) {
+                state.dashboardTab = index;
+                state.dashboard = true;
+            }
+        }
+
         target: "drawers"
     }
 

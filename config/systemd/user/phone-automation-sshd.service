@@ -1,11 +1,10 @@
 [Unit]
 Description=Phone Automation SSH server
-After=network-online.target tailscaled.service
 
 [Service]
-ExecStart=/usr/bin/sshd -D -e -f %h/.local/share/phone-automation-sshd/sshd_config
+ExecStart=/bin/bash -c 'address=$$(/usr/bin/tailscale ip -4) && exec /usr/bin/sshd -D -e -f "%h/.local/share/phone-automation-sshd/sshd_config" -o "ListenAddress=$$address"'
 Restart=on-failure
-RestartSec=2
+RestartSec=5s
 
 [Install]
 WantedBy=default.target

@@ -2,7 +2,9 @@
 
 **English** | [Türkçe](phone-tailscale.tr.md)
 
-Atom Shell establishes a seamless, secure bidirectional bridge between your Android phone and desktop environment, operating smoothly whether you are on your local home Wi-Fi or connected remotely.
+Atom Shell uses KDE Connect and TeleApp. For ADB controls, set `TELEAPP_DIR` to the directory containing `teleapp/panel_cli.py`. Otherwise `phone-control` checks `$XDG_DATA_HOME/teleapp` (default `~/.local/share/teleapp`), then `~/Projeler/TeleApp`, then the Python environment. Set `TELEAPP_PYTHON` to override `python3`.
+
+Automatic routing tries USB, local Wi-Fi, then Tailscale. Mirroring keeps a manually selected route on reconnect. The full installation requests ADB and scrcpy where available. TeleApp is installed separately.
 
 ---
 

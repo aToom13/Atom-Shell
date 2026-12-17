@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# One-time setup for the dynamic phone webcam.
+# Creates a root helper + sudoers rule, loads v4l2loopback without a default
+# device, and installs the per-user watcher service.
+set -euo pipefail
+
+if [[ ${EUID:-$(id -u)} -ne 0 ]]; then
+    exec sudo -E bash "$0" "$@"
+fi
+
+TARGET_USER="${SUDO_USER:-}"
+if [[ -z "$TARGET_USER" || "$TARGET_USER" == root ]]; then
+    echo "Kurulumu kendi kullanıcı hesabınızdan çalıştırın." >&2
+    exit 1
+fi
+TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
+TARGET_UID="$(id -u "$TARGET_USER")"
+HELPER=/usr/local/libexec/phone-webcam-device
+UNIT_DIR="$TARGET_HOME/.config/systemd/user"
+
+if [[ -z "$TARGET_HOME" || ! -d "$TARGET_HOME" ]]; then
+    echo "Kullanıcı ev dizini bulunamadı: $TARGET_USER" >&2
+    exit 1
+fi
+
+echo "== Paketler =="
+if ! modinfo -n v4l2loopback >/dev/null 2>&1; then
+    pacman -S --needed --noconfirm v4l2loopback-dkms
+fi
+if [[ ! -x /usr/local/bin/v4l2loopback-ctl && ! -x /usr/bin/v4l2loopback-ctl ]]; then
+    pacman -S --needed --noconfirm v4l2loopback-utils
+fi
+
+echo "== v4l2loopback modülü (açılışta cihazsız) =="
+echo v4l2loopback > /etc/modules-load.d/v4l2loopback.conf
+cat > /etc/modprobe.d/v4l2loopback.conf <<'EOF'
+options v4l2loopback devices=0 exclusive_caps=0 max_buffers=2
+EOF
+
+CTL=/usr/bin/v4l2loopback-ctl
+[[ -x /usr/local/bin/v4l2loopback-ctl ]] && CTL=/usr/local/bin/v4l2loopback-ctl
+if [[ ! -x "$CTL" ]]; then
+    echo "v4l2loopback-ctl bulunamadı. Paket içeriğini kontrol edin." >&2
+    exit 1
+fi
+
+echo "== Root yardımcısı =="
+install -d -m 755 /usr/local/libexec
+cat > "$HELPER" <<EOF
+#!/bin/sh
+# Only adds/removes the single phone webcam device. No user input is passed
+# through to a shell.
+set -eu
+if [ -e /dev/video10 ] && [ "\$(cat /sys/class/video4linux/video10/name)" != "S25 Ultra Camera" ]; then
+    echo "/dev/video10 başka bir aygıta ait." >&2
+    exit 1
+fi
+case "\${1:-}" in
+    add)
+        "$CTL" add -n "S25 Ultra Camera" /dev/video10
+        "$CTL" set-caps /dev/video10 "YU12:1920x1080@30"
+        ;;
+    add-auto)
+        "$CTL" add -n "S25 Ultra Camera" /dev/video10
+        ;;
+    caps0|caps180) "$CTL" set-caps /dev/video10 "YU12:1920x1080@30" ;;
+    caps90|caps270) "$CTL" set-caps /dev/video10 "YU12:1080x1920@30" ;;
+    del)
+        exec "$CTL" delete /dev/video10
+        ;;
+    *)
+        echo "usage: \$0 add|add-auto|del|caps0|caps90|caps180|caps270" >&2
+        exit 2
+        ;;
+esac
+EOF
+chmod 755 "$HELPER"
+
+cat > /etc/sudoers.d/phone-webcam <<EOF
+# Dynamic camera device for the phone integration.
+$TARGET_USER ALL=(root) NOPASSWD: $HELPER add, $HELPER add-auto, $HELPER del, $HELPER caps0, $HELPER caps90, $HELPER caps180, $HELPER caps270
+EOF
+chmod 440 /etc/sudoers.d/phone-webcam
+if command -v visudo >/dev/null 2>&1; then
+    visudo -cf /etc/sudoers.d/phone-webcam >/dev/null
+fi
+
+echo "== Modülü yükle =="
+modprobe v4l2loopback
+
+echo "== Kullanıcı servisi =="
+install -d -m 755 "$UNIT_DIR"
+cat > "$UNIT_DIR/phone-webcam-device.service" <<EOF
+[Unit]
+Description=Keep the S25 Ultra virtual camera device available
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/phone-control webcam device-watch --interval 3
+ExecStop=%h/.local/bin/phone-control webcam device-stop
+Restart=always
+RestartSec=3
+KillMode=mixed
+
+[Install]
+WantedBy=default.target
+EOF
+chown "$TARGET_USER:$(id -gn "$TARGET_USER")" "$UNIT_DIR/phone-webcam-device.service"
+
+if [[ -d "/run/user/$TARGET_UID" ]]; then
+    runuser -u "$TARGET_USER" -- env XDG_RUNTIME_DIR="/run/user/$TARGET_UID" \
+        systemctl --user daemon-reload
+    if [[ -f "$UNIT_DIR/phone-webcam.service" ]]; then
+        runuser -u "$TARGET_USER" -- env XDG_RUNTIME_DIR="/run/user/$TARGET_UID" \
+            systemctl --user disable --now phone-webcam.service
+    fi
+    runuser -u "$TARGET_USER" -- env XDG_RUNTIME_DIR="/run/user/$TARGET_UID" \
+        systemctl --user enable --now phone-webcam-device.service
+else
+    runuser -u "$TARGET_USER" -- mkdir -p "$UNIT_DIR/default.target.wants"
+    runuser -u "$TARGET_USER" -- ln -sfn ../phone-webcam-device.service "$UNIT_DIR/default.target.wants/phone-webcam-device.service"
+fi
+
+echo
+echo "Kurulum tamam."
+echo "- Kamera, telefon USB/Wi-Fi/Tailscale ile bağlıyken /dev/video10 olarak görünür."
+echo "- Uygulamalarda kamera olarak 'S25 Ultra' seçin."
+echo "- Servis: systemctl --user status phone-webcam-device"
+echo "- Kamera akışını Phone Camera Control üzerinden başlatın."
+echo "- Test: v4l2-ctl --list-devices"

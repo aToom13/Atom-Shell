@@ -7,8 +7,9 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
 
     -- Clipboard history
-    hl.exec_cmd("wl-paste --type text --watch cliphist store")
-    hl.exec_cmd("wl-paste --type image --watch cliphist store")
+    local store = [[--watch sh -c 'if [ "$CLIPBOARD_STATE" != sensitive ]; then exec cliphist store; fi']]
+    hl.exec_cmd("wl-paste --type text " .. store)
+    hl.exec_cmd("wl-paste --type image " .. store)
 
     -- Auto delete trash 30 days old
     hl.exec_cmd("trash-empty 30")
@@ -21,15 +22,11 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-theme " .. vars.cursorTheme)
     hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-size " .. vars.cursorSize)
 
-    -- Location provider and night light
+    -- Location provider
     hl.exec_cmd("/usr/lib/geoclue-2.0/demos/agent")
-    hl.exec_cmd("sleep 1 && gammastep")
 
     -- Forward bluetooth media commands to MPRIS
     hl.exec_cmd("mpris-proxy")
-
-    -- KDE Connect background service (no application window)
-    hl.exec_cmd("kdeconnectd")
 
     -- USB automount
     hl.exec_cmd("udiskie --no-notify")
@@ -41,7 +38,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("atomshell start")
 
     -- Publish the graphical environment before starting D-Bus and user services.
-    hl.exec_cmd("dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP QT_QPA_PLATFORM && python3 ~/.config/quickshell/caelestia/utils/autostart.py session; systemctl --user start kdeconnect-tailscale.service")
+    hl.exec_cmd("dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP QT_QPA_PLATFORM && { systemctl --user restart phone-clipboard-image.service; systemctl --user start --no-block kdeconnect-tailscale.service; python3 ~/.config/quickshell/caelestia/utils/autostart.py session; }")
 
     -- Auto-start music on its hidden special workspace.
     hl.exec_cmd("sleep 4 && exec env -u DISPLAY spotify --minimized", { workspace = "special:music silent" })

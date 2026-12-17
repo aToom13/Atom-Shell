@@ -6,21 +6,15 @@ import Caelestia.Config
 import qs.components
 import qs.components.controls
 import qs.services
-import qs.utils
 import qs.modules.nexus.common
 
 PageBase {
     id: root
 
-    property bool connecting: false
-    property bool failed: false
     readonly property var network: nState.pendingPasswordNetwork
-    readonly property bool wpaNetwork: network?.security.toUpperCase().includes("WPA") ?? false
 
     title: qsTr("Wi-Fi password")
     isSubPage: true
-
-    Component.onCompleted: passwordField.forceActiveFocus()
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -69,107 +63,15 @@ PageBase {
             }
         }
 
-        StyledTextField {
-            id: passwordField
-
+        WifiPasswordForm {
             Layout.fillWidth: true
-            placeholderText: qsTr("Password")
-            leadingIcon: "key"
-            echoMode: TextInput.Password
-            supportingText: root.wpaNetwork ? qsTr("WPA passwords are at least 8 characters") : qsTr("Enter this network’s password")
-            errorText: root.failed ? qsTr("Connection failed — check the password") : qsTr("Password is required")
-
-            onAccepted: root.connect()
-        }
-
-        RowLayout {
-            Layout.alignment: Qt.AlignRight
-            spacing: Tokens.spacing.small
-
-            TextButton {
-                Layout.fillHeight: true
-                isRound: true
-                horizontalPadding: Tokens.padding.extraLarge
-                type: TextButton.Tonal
-                text: qsTr("Cancel")
-                onClicked: root.nState.closeSubPage()
-            }
-
-            ButtonBase {
-                id: connectButton
-
-                shapeMorph: true
-                isRound: true
-                inactiveColour: Colours.palette.m3primary
-                inactiveOnColour: Colours.palette.m3onPrimary
-                stateLayer.disabled: root.connecting || passwordField.text.length === 0
-                implicitWidth: connectMetrics.width + Tokens.padding.extraLarge * 2
-                implicitHeight: connectMetrics.height + Tokens.padding.medium * 2
-
-                onClicked: root.connect()
-
-                TextMetrics {
-                    id: connectMetrics
-
-                    text: qsTr("Connect")
-                    font: connectButton.font
-                }
-
-                AnimLoader {
-                    anchors.centerIn: parent
-                    sourceComp: root.connecting ? loadingComp : textComp
-
-                    Component {
-                        id: loadingComp
-
-                        LoadingIndicator {
-                            implicitSize: Math.round(Tokens.font.body.medium.pointSize * 1.4)
-                            color: connectButton.onColour
-                        }
-                    }
-
-                    Component {
-                        id: textComp
-
-                        StyledText {
-                            text: connectMetrics.text
-                            font: connectButton.font
-                            color: connectButton.onColour
-                        }
-                    }
+            network: root.network
+            onDismissed: {
+                if (root.nState.subPageIdxStack[root.nState.subPageIdxStack.length - 1] === 7) {
+                    root.nState.pendingPasswordNetwork = null;
+                    root.nState.closeSubPage();
                 }
             }
         }
-    }
-
-    function connect(): void {
-        const target = root.network;
-        if (!target || root.connecting)
-            return;
-
-        if (passwordField.text.length === 0 || (root.wpaNetwork && passwordField.text.length < 8)) {
-            passwordField.isError = true;
-            passwordField.forceActiveFocus();
-            return;
-        }
-
-        root.failed = false;
-        root.connecting = true;
-        NetworkConnection.connectWithPassword(target, passwordField.text, result => {
-            root.connecting = false;
-
-            if (result?.success) {
-                root.nState.pendingPasswordNetwork = null;
-                root.nState.closeSubPage();
-                return;
-            }
-
-            root.failed = true;
-            passwordField.isError = true;
-            passwordField.forceActiveFocus();
-
-            if (result?.needsPassword)
-                Nmcli.forgetNetwork(target.ssid);
-        });
     }
 }

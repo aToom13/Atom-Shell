@@ -11,6 +11,8 @@ import qs.modules.nexus.common
 PageBase {
     id: root
 
+    readonly property bool automaticSleepPaused: ShellState.shellRoot?.hibernation?.pilot ?? false
+
     readonly property list<MenuItem> idleActionItems: [
         MenuItem { text: qsTr("Lock screen"); icon: "lock" },
         MenuItem { text: qsTr("Turn displays off"); icon: "display_settings" },
@@ -159,7 +161,8 @@ PageBase {
                 ToggleRow {
                     first: true
                     text: qsTr("Idle rule %1").arg(idleRule.index + 1)
-                    subtext: qsTr("%1 after %2 seconds").arg(root.idleActionItems[Math.max(0, root.idleActionValues.indexOf(root.idleActionKey(idleRule.modelData.idleAction)))].text).arg(idleRule.modelData.timeout)
+                    subtext: root.automaticSleepPaused && root.idleActionKey(idleRule.modelData.idleAction) === "suspendThenHibernate" ? I18n.t("Automatic sleep is paused during the hibernation pilot") : qsTr("%1 after %2 seconds").arg(root.idleActionItems[Math.max(0, root.idleActionValues.indexOf(root.idleActionKey(idleRule.modelData.idleAction)))].text).arg(idleRule.modelData.timeout)
+                    enabled: !root.automaticSleepPaused || root.idleActionKey(idleRule.modelData.idleAction) !== "suspendThenHibernate"
                     checked: idleRule.modelData.enabled ?? true
                     onToggled: root.updateIdleRule(idleRule.index, "enabled", checked)
                 }
@@ -174,7 +177,7 @@ PageBase {
                 }
                 SelectRow {
                     label: qsTr("Action")
-                    menuItems: root.idleActionItems
+                    menuItems: root.automaticSleepPaused ? root.idleActionItems.slice(0, 2) : root.idleActionItems
                     active: root.idleActionItems[Math.max(0, root.idleActionValues.indexOf(root.idleActionKey(idleRule.modelData.idleAction)))]
                     onSelected: item => root.updateIdleAction(idleRule.index, root.idleActionValues[root.idleActionItems.indexOf(item)])
                 }

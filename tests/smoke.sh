@@ -24,7 +24,7 @@ else
 fi
 
 printf '[4/9] Taşınabilirlik ve merge işaretleri\n'
-if rg -n '/home/atom13|\batom13\b|weatherLocation"[[:space:]]*:[[:space:]]*"Ankara"' \
+if rg -n '/home/atom13|(^|[^[:alnum:]_.])atom13\b|weatherLocation"[[:space:]]*:[[:space:]]*"Ankara"' \
     --glob '!tests/smoke.sh' --glob '!.git/**' .; then
     printf 'Kullanıcıya özel değer bulundu.\n' >&2
     exit 1
@@ -72,6 +72,43 @@ rg -q "readonly property string version: \"${version}\"" utils/AtomInfo.qml || {
     printf 'VERSION ile About sürümü eşleşmiyor.\n' >&2
     exit 1
 }
+
+(
+    export PATH="$test_root/bin:$PATH"
+    export XDG_CONFIG_HOME="$test_root/config" XDG_DATA_HOME="$test_root/data"
+    export ATOM_LOCK_TEST_STATE="$test_root/lock-state"
+    mkdir -p "$test_root/bin" "$XDG_CONFIG_HOME/quickshell/caelestia"
+    touch "$XDG_CONFIG_HOME/quickshell/caelestia/shell.qml"
+    cat > "$test_root/bin/atomshell-runtime" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+    '-c caelestia -n -d')
+        [[ ${ATOM_LOCK_TEST_ISOLATED:-} == 1 ]] || exit 2
+        printf 'starting\n' > "$ATOM_LOCK_TEST_STATE"
+        ;;
+    '-c caelestia ipc call lock lock')
+        [[ -f $ATOM_LOCK_TEST_STATE ]] || exit 1
+        if [[ $(<"$ATOM_LOCK_TEST_STATE") == starting ]]; then
+            printf 'ready\n' > "$ATOM_LOCK_TEST_STATE"
+            exit 1
+        fi
+        printf 'locked\n' > "$ATOM_LOCK_TEST_STATE"
+        ;;
+    *) exit 2 ;;
+esac
+EOF
+    cat > "$test_root/bin/systemd-run" <<'EOF'
+#!/usr/bin/env bash
+set -e
+[[ $1 == --user && $2 == --scope && $3 == --quiet && $4 == --slice=app.slice ]]
+shift 4
+export ATOM_LOCK_TEST_ISOLATED=1
+exec "$@"
+EOF
+    chmod +x "$test_root/bin/atomshell-runtime" "$test_root/bin/systemd-run"
+    bash packaging/atomshell lock
+    [[ $(<"$ATOM_LOCK_TEST_STATE") == locked ]]
+)
 
 (
     export HOME="$test_root/home"

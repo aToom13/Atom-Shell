@@ -20,10 +20,7 @@ hl.bind("XF86HangupPhone", hl.dsp.exec_cmd("atomshell ipc call picker openText")
 hl.bind("XF86Favorites", hl.dsp.global("caelestia:help"))
 
 -- Restore lock
-hl.bind(vars.kbRestoreLock, function()
-    hl.dispatch(hl.dsp.exec_cmd("atomshell start"))
-    hl.dispatch(hl.dsp.global("caelestia:lock"))
-end)
+hl.bind(vars.kbRestoreLock, hl.dsp.exec_cmd("atomshell lock"))
 
 -- Brightness
 hl.bind("XF86MonBrightnessUp", hl.dsp.global("caelestia:brightnessUp"), { locked = true })
@@ -144,6 +141,7 @@ hl.bind(vars.kbToggleWindowFloating, hl.dsp.window.float())
 hl.bind(vars.kbCloseWindow, hl.dsp.window.close())
 
 -- Special workspace toggles
+hl.bind(vars.kbDexWs, hl.dsp.exec_cmd("phone-dex-toggle"))
 hl.bind(vars.kbSpecialWs, hl.dsp.exec_cmd("caelestia toggle specialws"))
 hl.bind(vars.kbSystemMonitorWs, hl.dsp.exec_cmd("caelestia toggle sysmon"))
 hl.bind(vars.kbMusicWs, hl.dsp.exec_cmd("caelestia toggle music"))
@@ -196,10 +194,8 @@ local function audioVolume(direction)
     if _G.caelestiaAudioMixerActive then
         hl.exec_cmd("qs -c caelestia ipc call audio adjustMixer " .. direction)
     else
-        hl.dispatch(hl.dsp.exec_cmd(direction > 0
-            and ("wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume -l " .. (vars.volumeMax / 100) .. " @DEFAULT_AUDIO_SINK@ " .. vars.volumeStep .. "%+")
-            or ("wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume @DEFAULT_AUDIO_SINK@ " .. vars.volumeStep .. "%-")))
-        hl.exec_cmd("qs -c caelestia ipc call audio showOsd")
+        hl.exec_cmd("qs -c caelestia ipc call audio adjustVolume " .. direction ..
+            " || wpctl set-volume -l " .. vars.volumeMax / 100 .. " @DEFAULT_AUDIO_SINK@ " .. vars.volumeStep .. "%" .. (direction > 0 and "+" or "-"))
     end
 end
 hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), { locked = true })
@@ -227,13 +223,11 @@ hl.bind(
 hl.bind("SUPER + SHIFT + L", hl.dsp.exec_cmd(vars.sleepGestureCmd), { locked = true })
 
 -- Clipboard and emoji picker
-hl.bind("SUPER + V", hl.dsp.exec_cmd("pkill fuzzel || caelestia clipboard"))
-hl.bind("SUPER + ALT + V", hl.dsp.exec_cmd("pkill fuzzel || caelestia clipboard -d"))
+hl.bind("SUPER + V", hl.dsp.exec_cmd('python3 "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/caelestia/utils/clipboard.py" toggle'))
 hl.bind("SUPER + Period", hl.dsp.exec_cmd("pkill fuzzel || caelestia emoji -p"))
 hl.bind(
     "CTRL + SHIFT + ALT + V",
-    hl.dsp.exec_cmd('sleep 0.5s && ydotool type -d 1 "$(cliphist list | head -1 | cliphist decode)"'),
-    { locked = true }
+    hl.dsp.exec_cmd('sleep 0.5s && ydotool type -d 1 "$(cliphist list | head -1 | cliphist decode)"')
 )
 
 -- Testing

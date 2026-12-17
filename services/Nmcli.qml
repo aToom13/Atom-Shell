@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia
 
 Singleton {
     id: root
@@ -14,20 +15,20 @@ Singleton {
     property var wirelessInterfaces: []
     property var ethernetInterfaces: []
     property bool isConnected: false
-    readonly property bool connecting: wirelessInterfaces.some(i => isConnectingState(i.state))
+    readonly property bool connecting: !!pendingConnection || wirelessInterfaces.some(i => isConnectingState(i.state))
     property string activeInterface: ""
     property string activeConnection: ""
     property bool wifiEnabled: true
-    readonly property bool scanning: rescanProc.running
+    property bool scanning
+    property string scanError
+    property double lastScan: 0
+    property int listRevision
+    property int profileRevision
     readonly property list<AccessPoint> networks: []
     readonly property AccessPoint active: networks.find(n => n.active) ?? null
-    property list<string> savedConnections: []
     property list<string> savedConnectionSsids: []
-    // Map of saved Wi-Fi SSID (lowercased) -> security type
     property var savedConnectionSecurity: ({})
-
-    property var wifiConnectionQueue: []
-    property int currentSsidQueryIndex: 0
+    property var savedProfiles: ({})
     property var pendingConnection: null
     property var wirelessDeviceDetails: null
     property var ethernetDeviceDetails: null
@@ -40,11 +41,6 @@ Singleton {
     // nmcli reports "unavailable" for ethernet NICs with no link, so we treat
     // anything other than that as a usable connection.
     readonly property bool hasAvailableEthernet: ethernetDevices.some(d => d.state !== "unavailable")
-    property list<var> activeProcesses: []
-
-    readonly property alias connectionCheckTimer: connectionCheckTimer
-    readonly property alias immediateCheckTimer: immediateCheckTimer
-
     // Constants
     readonly property string deviceTypeWifi: "wifi"
     readonly property string deviceTypeEthernet: "ethernet"
@@ -54,7 +50,7 @@ Singleton {
     readonly property string nmcliCommandWifi: "wifi"
     readonly property string nmcliCommandRadio: "radio"
     readonly property string deviceStatusFields: "DEVICE,TYPE,STATE,CONNECTION"
-    readonly property string connectionListFields: "NAME,TYPE"
+    readonly property string connectionListFields: "UUID,TYPE"
     readonly property string wirelessSsidField: "802-11-wireless.ssid"
     readonly property string networkListFields: "SSID,SIGNAL,SECURITY"
     readonly property string networkDetailFields: "ACTIVE,SIGNAL,FREQ,SSID,BSSID,SECURITY"
@@ -65,42 +61,37 @@ Singleton {
     readonly property string connectionParamConName: "con-name"
     readonly property string connectionParamIfname: "ifname"
     readonly property string connectionParamSsid: "ssid"
-    readonly property string connectionParamPassword: "password"
     readonly property string connectionParamBssid: "802-11-wireless.bssid"
     readonly property string connectionParamHidden: "802-11-wireless.hidden"
 
-    signal connectionFailed(string ssid)
-
     function detectPasswordRequired(error: string): bool {
-        if (!error || error.length === 0) {
-            return false;
-        }
+        return /secrets? (were |was )?required|no secrets|no-secrets|password|802-11-wireless-security\.psk|wrong.key|authentication failed/i.test(error);
+    }
 
-        return (error.includes("Secrets were required") || error.includes("Secrets were required, but not provided") || error.includes("No secrets provided") || error.includes("802-11-wireless-security.psk") || error.includes("password for") || (error.includes("password") && !error.includes("Connection activated") && !error.includes("successfully")) || (error.includes("Secrets") && !error.includes("Connection activated") && !error.includes("successfully")) || (error.includes("802.11") && !error.includes("Connection activated") && !error.includes("successfully"))) && !error.includes("Connection activated") && !error.includes("successfully");
+    // In terse mode nmcli escapes both colons and literal backslashes.
+    function fields(line: string): list<string> {
+        const values = [""];
+        for (let i = 0; i < line.length; i++) {
+            if (line[i] === ":") {
+                values.push("");
+                continue;
+            }
+            if (line[i] === "\\" && i + 1 < line.length)
+                i++;
+            values[values.length - 1] += line[i];
+        }
+        return values;
     }
 
     function parseNetworkOutput(output: string): list<var> {
-        if (!output || output.length === 0) {
-            return [];
-        }
-
-        const PLACEHOLDER = "STRINGWHICHHOPEFULLYWONTBEUSED";
-        const rep = new RegExp("\\\\:", "g");
-        const rep2 = new RegExp(PLACEHOLDER, "g");
-
-        const allNetworks = output.trim().split("\n").filter(line => line && line.length > 0).map(n => {
-            const net = n.replace(rep, PLACEHOLDER).split(":");
-            return {
-                active: net[0] === "yes",
-                strength: parseInt(net[1] || "0", 10) || 0,
-                frequency: parseInt(net[2] || "0", 10) || 0,
-                ssid: (net[3]?.replace(rep2, ":") ?? ""),
-                bssid: (net[4]?.replace(rep2, ":") ?? "").trim(),
-                security: (net[5] ?? "").trim()
-            };
-        }).filter(n => n.ssid && n.ssid.length > 0);
-
-        return allNetworks;
+        return output.split("\n").map(line => fields(line)).filter(row => row.length >= 6 && row[3]).map(row => ({
+            active: row[0] === "yes",
+            strength: parseInt(row[1], 10) || 0,
+            frequency: parseInt(row[2], 10) || 0,
+            ssid: row[3],
+            bssid: row[4].trim(),
+            security: /^(--|none)$/i.test(row[5].trim()) ? "" : row[5].trim()
+        }));
     }
 
     function deduplicateNetworks(networks: list<var>): list<var> {
@@ -127,14 +118,6 @@ Singleton {
         return Array.from(networkMap.values());
     }
 
-    function isConnectionCommand(command: list<string>): bool {
-        if (!command || command.length === 0) {
-            return false;
-        }
-
-        return command.includes(root.nmcliCommandWifi) || command.includes(root.nmcliCommandConnection);
-    }
-
     function parseDeviceStatusOutput(output: string, filterType: string): list<var> {
         if (!output || output.length === 0) {
             return [];
@@ -144,7 +127,7 @@ Singleton {
         const lines = output.trim().split("\n");
 
         for (const line of lines) {
-            const parts = line.split(":");
+            const parts = fields(line);
             if (parts.length >= 2) {
                 const deviceType = parts[1];
                 let shouldInclude = false;
@@ -184,27 +167,14 @@ Singleton {
     }
 
     function connectingSsid(): string {
+        if (root.pendingConnection) return root.pendingConnection.ssid;
         const iface = root.wirelessInterfaces.find(i => isConnectingState(i.state));
         return iface ? iface.connection : "";
     }
 
-    function executeCommand(args: list<string>, callback: var): void {
-        const proc = commandProc.createObject(root);
-        proc.cmdArgs = ["nmcli", ...args];
-        proc.callback = callback;
-
-        activeProcesses.push(proc);
-
-        proc.processFinished.connect(() => {
-            const index = activeProcesses.indexOf(proc);
-            if (index >= 0) {
-                activeProcesses.splice(index, 1);
-            }
-        });
-
-        Qt.callLater(() => {
-            proc.exec(proc.cmdArgs);
-        });
+    function executeCommand(args, callback, input = ""): void {
+        const proc = commandProc.createObject(root, { callback, input, stdinEnabled: !!input });
+        proc.exec(["nmcli", ...args]);
     }
 
     function getDeviceStatus(callback: var): void {
@@ -366,235 +336,85 @@ Singleton {
         });
     }
 
-    function connectToNetworkWithPasswordCheck(ssid: string, isSecure: bool, callback: var, bssid: string): void {
-        if (isSecure) {
-            const hasBssid = bssid !== undefined && bssid !== null && bssid.length > 0;
-            connectWireless(ssid, "", bssid, result => {
-                if (result.success) {
-                    if (callback)
-                        callback({
-                            success: true,
-                            usedSavedPassword: true,
-                            output: result.output,
-                            error: "",
-                            exitCode: 0
-                        });
-                } else if (result.needsPassword) {
-                    if (callback)
-                        callback({
-                            success: false,
-                            needsPassword: true,
-                            output: result.output,
-                            error: result.error,
-                            exitCode: result.exitCode
-                        });
-                } else {
-                    if (callback)
-                        callback(result);
-                }
-            });
-        } else {
-            connectWireless(ssid, "", bssid, callback);
-        }
-    }
-
-    function connectToNetwork(ssid: string, password: string, bssid: string, callback: var): void {
-        connectWireless(ssid, password, bssid, callback);
-    }
-
-    function connectWireless(ssid: string, password: string, bssid: string, callback: var, retryCount: int): void {
-        const hasBssid = bssid !== undefined && bssid !== null && bssid.length > 0;
-        const retries = retryCount !== undefined ? retryCount : 0;
-        const maxRetries = 2;
-
-        if (callback) {
-            root.pendingConnection = {
-                ssid: ssid,
-                bssid: hasBssid ? bssid : "",
-                callback: callback,
-                retryCount: retries
-            };
-            connectionCheckTimer.start();
-            immediateCheckTimer.checkCount = 0;
-            immediateCheckTimer.start();
-        }
-
-        if (password && password.length > 0 && hasBssid) {
-            const bssidUpper = bssid.toUpperCase();
-            createConnectionWithPassword(ssid, bssidUpper, password, callback);
+    function connectWireless(ssid, password, bssid, callback, profileUuid = ""): void {
+        if (!ssid || pendingConnection || /[\r\n\0]/.test(password)) {
+            if (callback) callback({success: false, needsPassword: false});
             return;
         }
-
-        let cmd = [root.nmcliCommandDevice, root.nmcliCommandWifi, "connect", ssid];
-        if (password && password.length > 0) {
-            cmd.push(root.connectionParamPassword, password);
+        const profile = profileUuid || savedProfiles[ssid];
+        const args = ["--wait", "30"];
+        let input = "";
+        if (typeof profile === "string" && profile) {
+            args.push("connection", "up", "uuid", profile);
+            if (bssid) args.push("ap", bssid);
+            if (password) {
+                args.push("passwd-file", "/dev/stdin");
+                input = securityPsk + ":" + password + "\n";
+            }
+        } else {
+            if (password) {
+                args.push("--ask");
+                input = password + "\n";
+            }
+            args.push("device", "wifi", "connect", bssid || ssid);
         }
-        executeCommand(cmd, result => {
-            if (result.needsPassword && callback) {
-                if (callback)
-                    callback(result);
-                return;
-            }
 
-            if (!result.success && root.pendingConnection && retries < maxRetries) {
-                console.warn(lc, "Connection failed, retrying... (attempt " + (retries + 1) + "/" + maxRetries + ")");
-                Qt.callLater(() => {
-                    connectWireless(ssid, password, bssid, callback, retries + 1);
-                }, 1000);
-            } else if (!result.success && root.pendingConnection) {} else if (result.success && callback) {} else if (!result.success && !root.pendingConnection) {
-                if (callback)
-                    callback(result);
-            }
-        });
+        root.pendingConnection = {ssid, bssid};
+        executeCommand(args, result => {
+            root.pendingConnection = null;
+            result.needsPassword = !result.success && detectPasswordRequired(result.error);
+            refreshOnConnectionChange();
+            if (result.success)
+                loadSavedConnections(null);
+            else if (!result.needsPassword)
+                Toaster.toast(qsTr("Wi-Fi"), qsTr("Connection failed. Check the network and try again."), "error");
+            if (callback) callback(result);
+        }, input);
     }
 
-    function createConnectionWithPassword(ssid: string, bssidUpper: string, password: string, callback: var): void {
-        checkAndDeleteConnection(ssid, () => {
-            const cmd = [root.nmcliCommandConnection, "add", root.connectionParamType, root.deviceTypeWifi, root.connectionParamConName, ssid, root.connectionParamIfname, "*", root.connectionParamSsid, ssid, root.connectionParamBssid, bssidUpper, root.securityKeyMgmt, root.keyMgmtWpaPsk, root.securityPsk, password];
-
-            executeCommand(cmd, result => {
-                if (result.success) {
-                    loadSavedConnections(() => {});
-                    activateConnection(ssid, callback);
-                } else {
-                    const hasDuplicateWarning = result.error && (result.error.includes("another connection with the name") || result.error.includes("Reference the connection by its uuid"));
-
-                    if (hasDuplicateWarning || (result.exitCode > 0 && result.exitCode < 10)) {
-                        loadSavedConnections(() => {});
-                        activateConnection(ssid, callback);
-                    } else {
-                        console.warn(lc, "Connection profile creation failed, trying fallback...");
-                        let fallbackCmd = [root.nmcliCommandDevice, root.nmcliCommandWifi, "connect", ssid, root.connectionParamPassword, password];
-                        executeCommand(fallbackCmd, fallbackResult => {
-                            if (callback)
-                                callback(fallbackResult);
-                        });
-                    }
-                }
-            });
-        });
+    function activateConnection(connectionName, callback, password = ""): void {
+        const args = ["--wait", "30", "connection", "up", "id", connectionName];
+        if (password) args.push("passwd-file", "/dev/stdin");
+        executeCommand(args, callback, password ? securityPsk + ":" + password + "\n" : "");
     }
 
-    function checkAndDeleteConnection(ssid: string, callback: var): void {
-        executeCommand([root.nmcliCommandConnection, "show", ssid], result => {
-            if (result.success) {
-                executeCommand([root.nmcliCommandConnection, "delete", ssid], deleteResult => {
-                    Qt.callLater(() => {
-                        if (callback)
-                            callback();
-                    }, 300);
-                });
-            } else {
-                if (callback)
-                    callback();
-            }
-        });
-    }
-
-    function activateConnection(connectionName: string, callback: var): void {
-        executeCommand([root.nmcliCommandConnection, "up", connectionName], result => {
-            if (callback)
-                callback(result);
-        });
-    }
-
-    function loadSavedConnections(callback: var): void {
-        executeCommand(["-t", "-f", root.connectionListFields, root.nmcliCommandConnection, "show"], result => {
+    function loadSavedConnections(callback): void {
+        const revision = ++profileRevision;
+        executeCommand(["-t", "-f", connectionListFields, "connection", "show"], result => {
+            if (revision !== profileRevision) return;
             if (!result.success) {
-                root.savedConnections = [];
-                root.savedConnectionSsids = [];
-                root.savedConnectionSecurity = {};
-                if (callback)
-                    callback([]);
+                if (callback) callback(savedConnectionSsids);
                 return;
             }
-
-            parseConnectionList(result.output, callback);
+            const queue = result.output.split("\n").map(line => fields(line))
+                .filter(row => row[1] === root.connectionTypeWireless || row[1] === "wifi");
+            const profiles = Object.create(null);
+            const security = Object.create(null);
+            const next = () => {
+                if (revision !== profileRevision) return;
+                if (!queue.length) {
+                    root.savedProfiles = profiles;
+                    root.savedConnectionSecurity = security;
+                    root.savedConnectionSsids = Object.keys(profiles);
+                    if (callback) callback(root.savedConnectionSsids);
+                    return;
+                }
+                const uuid = queue.shift()[0];
+                executeCommand(["-t", "-f", root.wirelessSsidField + "," + root.securityKeyMgmt,
+                                "connection", "show", "uuid", uuid], info => {
+                    if (info.success) {
+                        const rows = info.output.split("\n").map(line => fields(line));
+                        const ssid = rows.find(row => row[0] === root.wirelessSsidField)?.[1];
+                        if (ssid && !profiles[ssid]) {
+                            profiles[ssid] = uuid;
+                            security[ssid] = rows.find(row => row[0] === root.securityKeyMgmt)?.[1] ?? "";
+                        }
+                    }
+                    next();
+                });
+            };
+            next();
         });
-    }
-
-    function parseConnectionList(output: string, callback: var): void {
-        const lines = output.trim().split("\n").filter(line => line.length > 0);
-        const wifiConnections = [];
-        const connections = [];
-
-        for (const line of lines) {
-            const parts = line.split(":");
-            if (parts.length >= 2) {
-                const name = parts[0];
-                const type = parts[1];
-                connections.push(name);
-
-                if (type === root.connectionTypeWireless) {
-                    wifiConnections.push(name);
-                }
-            }
-        }
-
-        root.savedConnections = connections;
-
-        root.savedConnectionSecurity = {};
-
-        if (wifiConnections.length > 0) {
-            root.wifiConnectionQueue = wifiConnections;
-            root.currentSsidQueryIndex = 0;
-            root.savedConnectionSsids = [];
-            queryNextSsid(callback);
-        } else {
-            root.savedConnectionSsids = [];
-            root.wifiConnectionQueue = [];
-            if (callback)
-                callback(root.savedConnectionSsids);
-        }
-    }
-
-    function queryNextSsid(callback: var): void {
-        if (root.currentSsidQueryIndex < root.wifiConnectionQueue.length) {
-            const connectionName = root.wifiConnectionQueue[root.currentSsidQueryIndex];
-            root.currentSsidQueryIndex++;
-
-            executeCommand(["-t", "-f", `${root.wirelessSsidField},${root.securityKeyMgmt}`, root.nmcliCommandConnection, "show", connectionName], result => {
-                if (result.success) {
-                    processSsidOutput(result.output);
-                }
-                queryNextSsid(callback);
-            });
-        } else {
-            root.wifiConnectionQueue = [];
-            root.currentSsidQueryIndex = 0;
-            if (callback)
-                callback(root.savedConnectionSsids);
-        }
-    }
-
-    function processSsidOutput(output: string): void {
-        const ssidPrefix = "802-11-wireless.ssid:";
-        const keyMgmtPrefix = `${root.securityKeyMgmt}:`;
-
-        let ssid = "";
-        let keyMgmt = "";
-        for (const line of output.trim().split("\n")) {
-            if (line.startsWith(ssidPrefix))
-                ssid = line.substring(ssidPrefix.length).trim();
-            else if (line.startsWith(keyMgmtPrefix))
-                keyMgmt = line.substring(keyMgmtPrefix.length).trim();
-        }
-
-        if (!ssid || ssid.length === 0)
-            return;
-
-        const ssidLower = ssid.toLowerCase();
-
-        const exists = root.savedConnectionSsids.some(s => s && s.toLowerCase() === ssidLower);
-        if (!exists) {
-            const newList = root.savedConnectionSsids.slice();
-            newList.push(ssid);
-            root.savedConnectionSsids = newList;
-        }
-
-        const security = Object.assign({}, root.savedConnectionSecurity);
-        security[ssidLower] = keyMgmt;
-        root.savedConnectionSecurity = security;
     }
 
     function securityLabel(keyMgmt: string): string {
@@ -622,75 +442,48 @@ Singleton {
     function savedSecurityFor(ssid: string): string {
         if (!ssid || ssid.length === 0)
             return "";
-        return root.savedConnectionSecurity[ssid.toLowerCase().trim()] || "";
+        return root.hasSavedProfile(ssid) ? root.savedConnectionSecurity[ssid] || "" : "";
     }
 
     function hasSavedProfile(ssid: string): bool {
-        if (!ssid || ssid.length === 0) {
-            return false;
-        }
-        const ssidLower = ssid.toLowerCase().trim();
-
-        if (root.active && root.active.ssid) {
-            const activeSsidLower = root.active.ssid.toLowerCase().trim();
-            if (activeSsidLower === ssidLower) {
-                return true;
-            }
-        }
-
-        const hasSsid = root.savedConnectionSsids.some(savedSsid => savedSsid && savedSsid.toLowerCase().trim() === ssidLower);
-
-        if (hasSsid) {
-            return true;
-        }
-
-        const hasConnectionName = root.savedConnections.some(connName => connName && connName.toLowerCase().trim() === ssidLower);
-
-        return hasConnectionName;
+        return root.savedConnectionSsids.includes(ssid);
     }
 
     // Adds and connects to an SSID by name. When hidden is true the profile is
     // created with 802-11-wireless.hidden=yes so NetworkManager actively probes
     // for it.
     function addHiddenNetwork(ssid: string, password: string, security: string, hidden: bool, callback: var): void {
-        if (!ssid || ssid.length === 0) {
-            if (callback)
-                callback({
-                    success: false,
-                    output: "",
-                    error: "No SSID specified",
-                    exitCode: -1
-                });
+        if (pendingConnection || !ssid || /[\r\n\0]/.test(ssid + password)) {
+            if (callback) callback({success: false});
             return;
         }
+        root.pendingConnection = {ssid};
+        const done = result => {
+            root.pendingConnection = null;
+            refreshOnConnectionChange();
+            loadSavedConnections(null);
+            if (callback) callback(result);
+        };
 
         const normalizedSecurity = security === "wpa" ? "wpa-psk" : security;
         const keyManagement = [root.keyMgmtWpaPsk, "sae"].includes(normalizedSecurity) ? normalizedSecurity : root.keyMgmtWpaPsk;
         const isSecure = normalizedSecurity && normalizedSecurity !== "none";
 
-        // Remove any stale profile with the same name first so we don't collide.
-        checkAndDeleteConnection(ssid, () => {
-            let cmd = [root.nmcliCommandConnection, "add", root.connectionParamType, root.deviceTypeWifi, root.connectionParamConName, ssid, root.connectionParamIfname, "*", root.connectionParamSsid, ssid, root.connectionParamHidden, hidden ? "yes" : "no"];
-
-            if (isSecure) {
-                cmd.push(root.securityKeyMgmt, keyManagement, root.securityPsk, password);
+        const profileName = `Nexus ${ssid} ${Date.now()}`;
+        let cmd = [root.nmcliCommandConnection, "add", root.connectionParamType, root.deviceTypeWifi, root.connectionParamConName, profileName, root.connectionParamIfname, "*", root.connectionParamSsid, ssid, root.connectionParamHidden, hidden ? "yes" : "no"];
+        if (isSecure)
+            cmd.push(root.securityKeyMgmt, keyManagement);
+        executeCommand(cmd, result => {
+            if (!result.success) {
+                done(result);
+                return;
             }
-
-            executeCommand(cmd, result => {
-                if (result.success) {
-                    loadSavedConnections(() => {});
-                    activateConnection(ssid, callback);
-                } else {
-                    const hasDuplicateWarning = result.error && (result.error.includes("another connection with the name") || result.error.includes("Reference the connection by its uuid"));
-
-                    if (hasDuplicateWarning) {
-                        loadSavedConnections(() => {});
-                        activateConnection(ssid, callback);
-                    } else if (callback) {
-                        callback(result);
-                    }
-                }
-            });
+            activateConnection(profileName, activated => {
+                if (activated.success)
+                    done(activated);
+                else
+                    executeCommand(["connection", "delete", "id", profileName], () => done(activated));
+            }, isSecure ? password : "");
         });
     }
 
@@ -714,44 +507,13 @@ Singleton {
         });
     }
 
-    // Toggles auto-connect for a saved connection. When turned OFF, also makes
-    // NetworkManager ask for the password on the next manual connect instead of
-    // silently reusing the stored one (psk-flags 2 = "not saved, always ask");
-    // turning it back ON restores psk-flags 0 so the next password is saved.
-    function setAutoconnect(connectionName: string, enabled: bool, callback: var): void {
-        if (!connectionName || connectionName.length === 0) {
-            if (callback)
-                callback({
-                    success: false,
-                    output: "",
-                    error: "No connection specified",
-                    exitCode: -1
-                });
+    function setAutoconnect(ssid: string, enabled: bool, callback: var): void {
+        const uuid = root.savedProfiles[ssid];
+        if (!root.hasSavedProfile(ssid)) {
+            if (callback) callback({success: false});
             return;
         }
-
-        let cmd = [root.nmcliCommandConnection, "modify", connectionName, "connection.autoconnect", enabled ? "yes" : "no"];
-
-        if (enabled) {
-            cmd.push("802-11-wireless-security.psk-flags", "0");
-        } else {
-            cmd.push("802-11-wireless-security.psk-flags", "2");
-            cmd.push("802-11-wireless-security.psk", "");
-        }
-
-        executeCommand(cmd, result => {
-            // For open networks the security fields don't exist; nmcli then
-            // errors. Retry with just the autoconnect change so it still works.
-            if (!result.success && result.error && (result.error.includes("802-11-wireless-security") || result.error.includes("is not a valid property") || result.error.includes("Error: invalid"))) {
-                executeCommand([root.nmcliCommandConnection, "modify", connectionName, "connection.autoconnect", enabled ? "yes" : "no"], retryResult => {
-                    if (callback)
-                        callback(retryResult);
-                });
-                return;
-            }
-            if (callback)
-                callback(result);
-        });
+        executeCommand(["connection", "modify", "uuid", uuid, "connection.autoconnect", enabled ? "yes" : "no"], callback);
     }
 
     function forgetNetwork(ssid: string, callback: var): void {
@@ -766,14 +528,14 @@ Singleton {
             return;
         }
 
-        const connectionName = root.savedConnections.find(conn => conn && conn.toLowerCase().trim() === ssid.toLowerCase().trim()) || ssid;
-
-        executeCommand([root.nmcliCommandConnection, "delete", connectionName], result => {
-            if (result.success) {
-                Qt.callLater(() => {
-                    loadSavedConnections(() => {});
-                }, 500);
-            }
+        const profile = root.savedProfiles[ssid];
+        if (!root.hasSavedProfile(ssid)) {
+            if (callback) callback({success: false});
+            return;
+        }
+        executeCommand(["connection", "delete", "uuid", profile], result => {
+            if (result.success)
+                loadSavedConnections(null);
             if (callback)
                 callback(result);
         });
@@ -794,19 +556,8 @@ Singleton {
     }
 
     function disconnectFromNetwork(): void {
-        if (active && active.ssid) {
-            executeCommand([root.nmcliCommandConnection, "down", active.ssid], result => {
-                if (result.success) {
-                    getNetworks(() => {});
-                }
-            });
-        } else {
-            executeCommand([root.nmcliCommandDevice, "disconnect", root.deviceTypeWifi], result => {
-                if (result.success) {
-                    getNetworks(() => {});
-                }
-            });
-        }
+        const wifi = wirelessInterfaces.find(iface => isConnectedState(iface.state));
+        if (wifi) disconnect(wifi.device, () => refreshOnConnectionChange());
     }
 
     function getDeviceDetails(interfaceName: string, callback: var): void {
@@ -824,7 +575,7 @@ Singleton {
             let activeConn = "";
 
             for (const line of lines) {
-                const parts = line.split(":");
+                const parts = fields(line);
                 if (parts.length >= 4) {
                     const state = parts[2] || "";
                     if (isConnectedState(state)) {
@@ -897,8 +648,27 @@ Singleton {
         });
     }
 
+    function refreshIfStale(): void {
+        if (Date.now() - lastScan > 15000)
+            rescanWifi();
+    }
+
+    onWifiEnabledChanged: {
+        if (wifiEnabled) {
+            rescanWifi();
+        } else {
+            ++listRevision;
+            scanning = false;
+            scanError = "";
+            lastScan = 0;
+            while (networks.length)
+                networks.pop().destroy();
+        }
+    }
+
     function rescanWifi(): void {
-        rescanProc.running = true;
+        if (!root.wifiEnabled || root.scanning || root.pendingConnection) return;
+        getNetworks(null, true);
     }
 
     function enableWifi(enabled: bool, callback: var): void {
@@ -940,12 +710,25 @@ Singleton {
         return networks.find(n => n.ssid === ssid) ?? null;
     }
 
-    function getNetworks(callback: var): void {
-        executeCommand(["-g", root.networkDetailFields, "d", "w"], result => {
+    function getNetworks(callback, rescan = false): void {
+        if (!root.wifiEnabled || root.scanning) {
+            if (callback) callback(root.networks);
+            return;
+        }
+        const revision = ++listRevision;
+        root.scanning = rescan;
+        executeCommand(["--wait", "12", "-g", root.networkDetailFields, "device", "wifi", "list",
+                        "--rescan", rescan ? "yes" : "no"], result => {
+            if (revision !== listRevision) return;
+            root.scanning = false;
             if (!result.success) {
-                if (callback)
-                    callback([]);
+                if (root.wifiEnabled) root.scanError = qsTr("Could not refresh Wi-Fi networks. Try again.");
+                if (callback) callback(root.networks);
                 return;
+            }
+            if (rescan) {
+                root.lastScan = Date.now();
+                root.scanError = "";
             }
 
             const allNetworks = parseNetworkOutput(result.output);
@@ -982,7 +765,7 @@ Singleton {
 
             if (callback)
                 callback(root.networks);
-            checkPendingConnection();
+
         });
     }
 
@@ -1006,7 +789,7 @@ Singleton {
                 if (!line || line.length === 0)
                     continue;
 
-                const parts = line.split(":");
+                const parts = fields(line);
                 if (parts.length >= 1) {
                     const ssid = parts[0].trim();
                     if (ssid && ssid.length > 0 && !seenSSIDs.has(ssid)) {
@@ -1031,69 +814,6 @@ Singleton {
             if (callback)
                 callback(ssids);
         });
-    }
-
-    function handlePasswordRequired(proc: var, error: string, output: string, exitCode: int): bool {
-        if (!proc || !error || error.length === 0) {
-            return false;
-        }
-
-        if (!isConnectionCommand(proc.cmdArgs) || !root.pendingConnection || !root.pendingConnection.callback) {
-            return false;
-        }
-
-        const needsPassword = detectPasswordRequired(error);
-
-        if (needsPassword && !proc.callbackCalled && root.pendingConnection) {
-            connectionCheckTimer.stop();
-            immediateCheckTimer.stop();
-            immediateCheckTimer.checkCount = 0;
-            const pending = root.pendingConnection;
-            root.pendingConnection = null;
-            proc.callbackCalled = true;
-            const result = {
-                success: false,
-                output: output || "",
-                error: error,
-                exitCode: exitCode,
-                needsPassword: true
-            };
-            if (pending.callback) {
-                pending.callback(result);
-            }
-            if (proc.callback && proc.callback !== pending.callback) {
-                proc.callback(result);
-            }
-            return true;
-        }
-
-        return false;
-    }
-
-    function checkPendingConnection(): void {
-        if (root.pendingConnection) {
-            Qt.callLater(() => {
-                const connected = root.active && root.active.ssid === root.pendingConnection.ssid;
-                if (connected) {
-                    connectionCheckTimer.stop();
-                    immediateCheckTimer.stop();
-                    immediateCheckTimer.checkCount = 0;
-                    if (root.pendingConnection.callback) {
-                        root.pendingConnection.callback({
-                            success: true,
-                            output: "Connected",
-                            error: "",
-                            exitCode: 0
-                        });
-                    }
-                    root.pendingConnection = null;
-                } else {
-                    if (!immediateCheckTimer.running) {
-                        immediateCheckTimer.start();
-                    }
-                }
-            });
-        }
     }
 
     function cidrToSubnetMask(cidr: string): string {
@@ -1344,7 +1064,7 @@ Singleton {
 
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
-            const parts = line.split(":");
+            const parts = fields(line);
             if (parts.length >= 2) {
                 const key = parts[0].trim();
                 const value = parts.slice(1).join(":").trim();
@@ -1375,70 +1095,26 @@ Singleton {
     }
 
     function refreshOnConnectionChange(): void {
-        getNetworks(networks => {
-            const newActive = root.active;
-
-            if (newActive && newActive.active) {
-                Qt.callLater(() => {
-                    if (root.wirelessInterfaces.length > 0) {
-                        const activeWireless = root.wirelessInterfaces.find(iface => {
-                            return isConnectedState(iface.state);
-                        });
-                        if (activeWireless && activeWireless.device) {
-                            getWirelessDeviceDetails(activeWireless.device, () => {});
-                        }
-                    }
-
-                    if (root.ethernetInterfaces.length > 0) {
-                        const activeEthernet = root.ethernetInterfaces.find(iface => {
-                            return isConnectedState(iface.state);
-                        });
-                        if (activeEthernet && activeEthernet.device) {
-                            getEthernetDeviceDetails(activeEthernet.device, () => {});
-                        }
-                    }
-                }, 500);
-            } else {
+        getNetworks(null);
+        getWirelessInterfaces(interfaces => {
+            const wifi = interfaces.find(i => isConnectedState(i.state));
+            if (wifi)
+                getWirelessDeviceDetails(wifi.device, null);
+            else
                 root.wirelessDeviceDetails = null;
+        });
+        getEthernetInterfaces(() => {
+            if (root.activeEthernet)
+                getEthernetDeviceDetails(root.activeEthernet.iface, null);
+            else
                 root.ethernetDeviceDetails = null;
-            }
-
-            getWirelessInterfaces(() => {});
-            getEthernetInterfaces(() => {
-                if (root.activeEthernet && root.activeEthernet.connected) {
-                    Qt.callLater(() => {
-                        getEthernetDeviceDetails(root.activeEthernet.iface, () => {});
-                    }, 500);
-                }
-            });
         });
     }
 
     Component.onCompleted: {
-        getWifiStatus(() => {});
-        getNetworks(() => {});
-        loadSavedConnections(() => {});
-        getEthernetInterfaces(() => {});
-
-        Qt.callLater(() => {
-            if (root.wirelessInterfaces.length > 0) {
-                const activeWireless = root.wirelessInterfaces.find(iface => {
-                    return isConnectedState(iface.state);
-                });
-                if (activeWireless && activeWireless.device) {
-                    getWirelessDeviceDetails(activeWireless.device, () => {});
-                }
-            }
-
-            if (root.ethernetInterfaces.length > 0) {
-                const activeEthernet = root.ethernetInterfaces.find(iface => {
-                    return isConnectedState(iface.state);
-                });
-                if (activeEthernet && activeEthernet.device) {
-                    getEthernetDeviceDetails(activeEthernet.device, () => {});
-                }
-            }
-        }, 2000);
+        getWifiStatus(null);
+        refreshOnConnectionChange();
+        loadSavedConnections(null);
     }
 
     Component {
@@ -1457,150 +1133,6 @@ Singleton {
         id: ethComp
 
         EthernetDevice {}
-    }
-
-    Timer {
-        id: connectionCheckTimer
-
-        interval: 30000
-        onTriggered: {
-            if (root.pendingConnection) {
-                const connected = root.active && root.active.ssid === root.pendingConnection.ssid;
-
-                if (!connected && root.pendingConnection.callback) {
-                    let foundPasswordError = false;
-                    for (let i = 0; i < root.activeProcesses.length; i++) {
-                        const proc = root.activeProcesses[i];
-                        if (proc && proc.stderr && proc.stderr.text) {
-                            const error = proc.stderr.text.trim();
-                            if (error && error.length > 0) {
-                                if (root.isConnectionCommand(proc.cmdArgs)) {
-                                    const needsPassword = root.detectPasswordRequired(error);
-
-                                    if (needsPassword && !proc.callbackCalled && root.pendingConnection) {
-                                        const pending = root.pendingConnection;
-                                        root.pendingConnection = null;
-                                        immediateCheckTimer.stop();
-                                        immediateCheckTimer.checkCount = 0;
-                                        proc.callbackCalled = true;
-                                        const result = {
-                                            success: false,
-                                            output: (proc.stdout && proc.stdout.text) ? proc.stdout.text : "",
-                                            error: error,
-                                            exitCode: -1,
-                                            needsPassword: true
-                                        };
-                                        if (pending.callback) {
-                                            pending.callback(result);
-                                        }
-                                        if (proc.callback && proc.callback !== pending.callback) {
-                                            proc.callback(result);
-                                        }
-                                        foundPasswordError = true;
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (!foundPasswordError) {
-                        const pending = root.pendingConnection;
-                        const failedSsid = pending.ssid;
-                        root.pendingConnection = null;
-                        immediateCheckTimer.stop();
-                        immediateCheckTimer.checkCount = 0;
-                        root.connectionFailed(failedSsid);
-                        pending.callback({
-                            success: false,
-                            output: "",
-                            error: "Connection timeout",
-                            exitCode: -1,
-                            needsPassword: false
-                        });
-                    }
-                } else if (connected) {
-                    root.pendingConnection = null;
-                    immediateCheckTimer.stop();
-                    immediateCheckTimer.checkCount = 0;
-                }
-            }
-        }
-    }
-
-    Timer {
-        id: immediateCheckTimer
-
-        property int checkCount: 0
-
-        interval: 500
-        repeat: true
-        triggeredOnStart: false
-
-        onTriggered: {
-            if (root.pendingConnection) {
-                checkCount++;
-                const connected = root.active && root.active.ssid === root.pendingConnection.ssid;
-
-                if (connected) {
-                    connectionCheckTimer.stop();
-                    immediateCheckTimer.stop();
-                    immediateCheckTimer.checkCount = 0;
-                    if (root.pendingConnection.callback) {
-                        root.pendingConnection.callback({
-                            success: true,
-                            output: "Connected",
-                            error: "",
-                            exitCode: 0
-                        });
-                    }
-                    root.pendingConnection = null;
-                } else {
-                    for (let i = 0; i < root.activeProcesses.length; i++) {
-                        const proc = root.activeProcesses[i];
-                        if (proc && proc.stderr && proc.stderr.text) {
-                            const error = proc.stderr.text.trim();
-                            if (error && error.length > 0) {
-                                if (root.isConnectionCommand(proc.cmdArgs)) {
-                                    const needsPassword = root.detectPasswordRequired(error);
-
-                                    if (needsPassword && !proc.callbackCalled && root.pendingConnection && root.pendingConnection.callback) {
-                                        connectionCheckTimer.stop();
-                                        immediateCheckTimer.stop();
-                                        immediateCheckTimer.checkCount = 0;
-                                        const pending = root.pendingConnection;
-                                        root.pendingConnection = null;
-                                        proc.callbackCalled = true;
-                                        const result = {
-                                            success: false,
-                                            output: (proc.stdout && proc.stdout.text) ? proc.stdout.text : "",
-                                            error: error,
-                                            exitCode: -1,
-                                            needsPassword: true
-                                        };
-                                        if (pending.callback) {
-                                            pending.callback(result);
-                                        }
-                                        if (proc.callback && proc.callback !== pending.callback) {
-                                            proc.callback(result);
-                                        }
-                                        return;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (checkCount >= 6) {
-                        immediateCheckTimer.stop();
-                        immediateCheckTimer.checkCount = 0;
-                    }
-                }
-            } else {
-                immediateCheckTimer.stop();
-                immediateCheckTimer.checkCount = 0;
-            }
-        }
     }
 
     Process {
@@ -1644,11 +1176,13 @@ Singleton {
         }
     }
 
-    Process {
-        id: rescanProc
-
-        command: ["nmcli", "dev", root.nmcliCommandWifi, "list", "--rescan", "yes"]
-        onExited: root.getNetworks() // qmllint disable signal-handler-parameters
+    Timer {
+        id: refreshDelay
+        interval: 300
+        onTriggered: {
+            root.getWifiStatus(null);
+            root.refreshOnConnectionChange();
+        }
     }
 
     Process {
@@ -1664,8 +1198,7 @@ Singleton {
             onRead: line => {
                 if (/connectivity/i.test(line))
                     root.connectivityChanged();
-                else
-                    root.refreshOnConnectionChange();
+                refreshDelay.restart();
             }
         }
         onExited: monitorRestartTimer.start() // qmllint disable signal-handler-parameters
@@ -1680,84 +1213,29 @@ Singleton {
         }
     }
 
-    LoggingCategory {
-        id: lc
-
-        name: "caelestia.qml.services.nmcli"
-        defaultLogLevel: LoggingCategory.Info
-    }
-
     component CommandProcess: Process {
         id: proc
 
-        property var callback: null
-        property list<string> cmdArgs: []
-        property bool callbackCalled: false
-        property int exitCode: 0
+        property var callback
+        property string input
+        environment: ({ LANG: "C.UTF-8", LC_ALL: "C.UTF-8" })
+        stdout: StdioCollector { id: output }
+        stderr: StdioCollector { id: errors }
 
-        signal processFinished
-
-        environment: ({
-                LANG: "C.UTF-8",
-                LC_ALL: "C.UTF-8"
-            })
-
-        stdout: StdioCollector {
-            id: stdoutCollector
-        }
-
-        stderr: StdioCollector {
-            id: stderrCollector
-
-            onStreamFinished: {
-                const error = text.trim();
-                if (error && error.length > 0) {
-                    const output = (stdoutCollector && stdoutCollector.text) ? stdoutCollector.text : "";
-                    root.handlePasswordRequired(proc, error, output, -1);
-                }
+        onStarted: {
+            if (input) {
+                write(input);
+                input = "";
+                stdinEnabled = false;
             }
         }
-
-        onExited: code => { // qmllint disable signal-handler-parameters
-            exitCode = code;
-
-            Qt.callLater(() => {
-                if (callbackCalled) {
-                    processFinished();
-                    return;
-                }
-
-                if (proc.callback) {
-                    const output = (stdoutCollector && stdoutCollector.text) ? stdoutCollector.text : "";
-                    const error = (stderrCollector && stderrCollector.text) ? stderrCollector.text : "";
-                    const success = exitCode === 0;
-                    const cmdIsConnection = isConnectionCommand(proc.cmdArgs);
-
-                    if (root.handlePasswordRequired(proc, error, output, exitCode)) {
-                        processFinished();
-                        return;
-                    }
-
-                    const needsPassword = cmdIsConnection && root.detectPasswordRequired(error);
-
-                    if (!success && cmdIsConnection && root.pendingConnection) {
-                        const failedSsid = root.pendingConnection.ssid;
-                        root.connectionFailed(failedSsid);
-                    }
-
-                    callbackCalled = true;
-                    callback({
-                        success: success,
-                        output: output,
-                        error: error,
-                        exitCode: proc.exitCode,
-                        needsPassword: needsPassword || false
-                    });
-                    processFinished();
-                } else {
-                    processFinished();
-                }
-            });
+        onExited: code => {
+            try {
+                if (callback)
+                    callback({success: code === 0, output: output.text, error: errors.text, exitCode: code});
+            } finally {
+                proc.destroy();
+            }
         }
     }
 

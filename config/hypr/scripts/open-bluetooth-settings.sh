@@ -12,7 +12,7 @@ fi
 # The base install has System Settings but no Bluetooth settings module.
 # Install the native KDE module in a visible terminal so authentication is
 # explicit and any package-manager error remains visible to the user.
-exec kitty --title 'Install Bluetooth settings' -e bash -lc '
+exec python3 "$HOME/.config/quickshell/caelestia/utils/default_apps.py" launch Terminal -- bash -lc '
     echo "The KDE Bluetooth settings module is not installed."
     echo
     sudo pacman -S --needed bluedevil

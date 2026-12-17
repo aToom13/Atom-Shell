@@ -4,7 +4,6 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import qs.components
-import qs.components.containers
 import qs.components.controls
 import qs.services
 import qs.modules.nexus
@@ -58,7 +57,7 @@ ColumnLayout {
         }
     }
 
-    VerticalFadeFlickable {
+    SettingsFlickable {
         id: flickable
 
         Layout.fillWidth: true

@@ -160,11 +160,19 @@ qreal Gpu::temperature() const {
     return m_temperature;
 }
 
+bool Gpu::temperatureIsPackage() const {
+    return m_temperatureIsPackage;
+}
+
 void Gpu::setType(Type value) {
     if (value == m_type) {
         return;
     }
     m_type = value;
+    if (m_type != Generic && m_temperatureIsPackage) {
+        m_temperatureIsPackage = false;
+        emit temperatureChanged();
+    }
     if (m_type == None) {
         resetUsage();
     }
@@ -226,7 +234,7 @@ void Gpu::finishNameSource(int index, int generation, QString name) {
     // Under Auto the NVIDIA name probe doubles as the type probe: a non-empty result
     // means an NVIDIA GPU is present and queryable.
     if (m_userType == Auto && index == kNvidiaSource) {
-        setType(!name.isEmpty() ? Nvidia : (m_busyFiles.isEmpty() ? None : Generic));
+        setType(!name.isEmpty() ? Nvidia : (m_busyFiles.isEmpty() && !m_drmUsage.available() ? None : Generic));
         if (m_type == None) {
             setName(tr("None"));
             return;
@@ -288,7 +296,7 @@ void Gpu::readGenericUsage() {
             ++count;
         }
     }
-    const qreal newPerc = count > 0 ? sum / count / 100.0 : 0.0;
+    const qreal newPerc = count > 0 ? sum / count / 100.0 : m_drmUsage.sample();
     if (std::abs(newPerc - m_percentage) > 0.0001) {
         m_percentage = newPerc;
         emit percentageChanged();
@@ -332,10 +340,16 @@ void Gpu::startNvidiaUsage() {
 }
 
 void Gpu::readGpuTemperature() {
-    const auto t = sensorslib::gpuPciAverageTemp();
+    auto t = sensorslib::gpuPciAverageTemp();
+    const bool sharedPackage = !t && m_drmUsage.hasIntegratedGpu();
+    if (sharedPackage) {
+        t = sensorslib::cpuPackageTemp();
+    }
+    const bool isPackage = sharedPackage && t.has_value();
     const qreal newTemp = t.value_or(0.0);
-    if (std::abs(newTemp - m_temperature) > 0.05) {
+    if (std::abs(newTemp - m_temperature) > 0.05 || isPackage != m_temperatureIsPackage) {
         m_temperature = newTemp;
+        m_temperatureIsPackage = isPackage;
         emit temperatureChanged();
     }
 }

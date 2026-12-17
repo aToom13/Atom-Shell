@@ -1,4 +1,5 @@
 #include "appearanceconfig.hpp"
+#include "font.hpp"
 #include "tokens.hpp"
 
 #include <qmetaobject.h>
@@ -19,6 +20,14 @@ template <typename Source, typename Target> static void connectTokenSignals(Sour
     }
 
     QObject::connect(target, &Target::scaleChanged, target, &Target::valuesChanged);
+}
+
+FontTokens* AppearanceFont::fontTokens() {
+    if (!m_fontTokens) {
+        m_fontTokens = new FontTokens(this);
+        m_fontTokens->bindFont(this);
+    }
+    return m_fontTokens;
 }
 
 // AppearanceRounding

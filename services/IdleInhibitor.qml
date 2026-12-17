@@ -10,7 +10,7 @@ Singleton {
     id: root
 
     property alias enabled: props.enabled
-    readonly property bool effectiveEnabled: props.enabled || GameMode.inhibitIdle
+    readonly property bool effectiveEnabled: props.enabled || GameMode.inhibitIdle || WorkService.keepAwake
     readonly property alias enabledSince: props.enabledSince
     property real nowMs: Date.now()
     readonly property int remainingSeconds: props.enabled && props.expiresAtMs > 0

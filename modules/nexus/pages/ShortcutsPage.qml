@@ -60,7 +60,7 @@ PageBase {
         if (!selectedBuiltin || builtinSaving || (!reset && builtinConflict)) return;
         builtinSaving = true;
         builtinError = "";
-        builtinAction.command = ["python3", `${Paths.home}/.config/quickshell/caelestia/utils/builtin_shortcuts.py`, reset ? "reset" : "set", selectedBuiltin.original];
+        builtinAction.command = ["python3", Quickshell.shellPath("utils/builtin_shortcuts.py"), reset ? "reset" : "set", selectedBuiltin.original];
         if (!reset) builtinAction.command = [...builtinAction.command, builtinKey.text.trim()];
         builtinAction.running = true;
     }
@@ -134,7 +134,7 @@ PageBase {
         if (customActionRunning || !shortcutKey.text.trim() || !shortcutDescription.text.trim() || !shortcutCommand.text.trim())
             return;
         customActionRunning = true;
-        customAction.command = [`${Paths.home}/.config/hypr/scripts/manage-shortcut.sh`, "upsert", editingId, shortcutKey.text.trim(), shortcutDescription.text.trim(), shortcutCommand.text.trim()];
+        customAction.command = [`${Paths.configHome}/hypr/scripts/manage-shortcut.sh`, "upsert", editingId, shortcutKey.text.trim(), shortcutDescription.text.trim(), shortcutCommand.text.trim()];
         customAction.running = true;
     }
 
@@ -142,7 +142,7 @@ PageBase {
         if (customActionRunning)
             return;
         customActionRunning = true;
-        customAction.command = [`${Paths.home}/.config/hypr/scripts/manage-shortcut.sh`, "delete", id];
+        customAction.command = [`${Paths.configHome}/hypr/scripts/manage-shortcut.sh`, "delete", id];
         customAction.running = true;
     }
 
@@ -161,7 +161,7 @@ PageBase {
     readonly property int resultCount: visibleGroups.reduce((count, group) => count + group.entries.length, 0)
     readonly property int totalCount: allGroups.reduce((count, group) => count + group.entries.length, 0)
 
-    readonly property list<var> groups: ShortcutSearch.catalog()
+    readonly property list<var> groups: ShortcutSearch.catalog(GlobalConfig.general.apps)
 
     title: qsTr("Keyboard shortcuts")
 
@@ -174,7 +174,7 @@ PageBase {
 
     property Process builtinListProcess: Process {
         id: builtinListProc
-        command: ["python3", `${Paths.home}/.config/quickshell/caelestia/utils/builtin_shortcuts.py`, "list"]
+        command: ["python3", Quickshell.shellPath("utils/builtin_shortcuts.py"), "list"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try { root.builtinShortcuts = JSON.parse(text); }
@@ -201,7 +201,7 @@ PageBase {
 
     property Process customListProcess: Process {
         id: customListProc
-        command: [`${Paths.home}/.config/hypr/scripts/manage-shortcut.sh`, "list"]
+        command: [`${Paths.configHome}/hypr/scripts/manage-shortcut.sh`, "list"]
         stdout: StdioCollector { onStreamFinished: root.customShortcuts = root.parseCustom(text) }
     }
 
@@ -527,18 +527,21 @@ PageBase {
         }
 
         Repeater {
-            model: root.visibleGroups
+            // Keep delegates alive while typing; rebuilding every row stalls input.
+            model: root.allGroups
 
             delegate: ColumnLayout {
                 id: group
                 required property var modelData
                 required property int index
+                readonly property var filteredIndices: root.visibleGroups.find(item => item.id === modelData.id)?.indices ?? []
                 Layout.fillWidth: true
+                visible: filteredIndices.length > 0
                 spacing: Tokens.spacing.extraSmall / 2
 
                 SectionHeader {
-                    first: group.index === 0
-                    text: group.modelData.title + " (" + group.modelData.entries.length + ")"
+                    first: root.visibleGroups[0]?.id === group.modelData.id
+                    text: group.modelData.title + " (" + group.filteredIndices.length + ")"
                 }
 
                 Repeater {
@@ -551,8 +554,9 @@ PageBase {
                         readonly property var custom: modelData[3] || null
                         readonly property var bindings: modelData[4] || []
                         Layout.fillWidth: true
-                        first: index === 0
-                        last: index === group.modelData.entries.length - 1
+                        visible: group.filteredIndices.includes(index)
+                        first: group.filteredIndices[0] === index
+                        last: group.filteredIndices[group.filteredIndices.length - 1] === index
                         implicitHeight: entryLayout.implicitHeight + Tokens.padding.medium * 2
 
                         RowLayout {

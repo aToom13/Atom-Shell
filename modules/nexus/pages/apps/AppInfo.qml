@@ -2,6 +2,8 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Widgets
+import Quickshell.Io
+import qs.modules.launcher.services as LauncherServices
 import Caelestia.Config
 import qs.components
 import qs.components.controls
@@ -12,6 +14,13 @@ import qs.modules.nexus.common
 PageBase {
     id: root
 
+    property string errorText
+    property Process editProcess: Process {
+        id: editor
+        stderr: StdioCollector { id: editError }
+        onExited: code => { if (code) root.errorText = editError.text.trim() || qsTr("Could not edit desktop entry"); }
+    }
+
     readonly property DesktopEntry app: nState.selectedApp
     readonly property bool favouriteByRegex: app && matchedByRegex(GlobalConfig.launcher.favouriteApps, app.id)
     readonly property bool hiddenByRegex: app && matchedByRegex(GlobalConfig.launcher.hiddenApps, app.id)
@@ -21,7 +30,7 @@ PageBase {
     }
 
     function matchedByRegex(filterList: list<string>, id: string): bool {
-        return filterList.some(f => isRegexEntry(f) && new RegExp(f).test(id));
+        return Strings.testRegexList(filterList.filter(f => isRegexEntry(f)), id);
     }
 
     onAppChanged: {
@@ -82,17 +91,28 @@ PageBase {
                 icon: "open_in_new"
                 text: qsTr("Launch")
                 type: ButtonBase.Filled
-                onClicked: root.app?.execute()
+                onClicked: { if (root.app) LauncherServices.Apps.launch(root.app); }
             }
             IconTextButton {
                 icon: "edit_note"
                 text: qsTr("Edit desktop entry")
                 type: IconTextButton.Tonal
+                disabled: editor.running
                 onClicked: {
-                    const safeId = (root.app?.id ?? "").replace(/'/g, "'\\''");
-                    Quickshell.execDetached(["sh", "-c", "id='" + safeId + "'; user_dir='" + Paths.home + "/.local/share/applications'; mkdir -p \"$user_dir\"; source_entry=$(find \"$user_dir\" /usr/share/applications -maxdepth 1 -name \"$id\" -print -quit 2>/dev/null); [ -z \"$source_entry\" ] && exit 1; target=\"$user_dir/$id\"; [ \"$source_entry\" = \"$target\" ] || cp \"$source_entry\" \"$target\"; \"${EDITOR:-codium}\" \"$target\""]);
+                    if (!root.app) return;
+                    root.errorText = "";
+                    editor.command = ["python3", `${Quickshell.shellDir}/utils/default_apps.py`, "edit", root.app.id + ".desktop"];
+                    editor.running = true;
                 }
             }
+        }
+
+        StyledText {
+            Layout.fillWidth: true
+            visible: root.errorText !== ""
+            text: root.errorText
+            wrapMode: Text.WordWrap
+            color: Colours.palette.m3error
         }
 
         // Launcher
@@ -105,9 +125,10 @@ PageBase {
             first: true
             text: qsTr("Favourite")
             subtext: root.favouriteByRegex ? qsTr("Matched by a regex in favouriteApps — edit the config file to change") : qsTr("Pin to the top of the launcher")
-            enabled: !root.favouriteByRegex
+            enabled: !!root.app && !root.favouriteByRegex
             checked: root.app && Strings.testRegexList(GlobalConfig.launcher.favouriteApps, root.app.id)
             onToggled: {
+                if (!root.app) return;
                 const apps = GlobalConfig.launcher.favouriteApps;
                 GlobalConfig.launcher.favouriteApps = checked ? [...apps, root.app.id] : apps.filter(a => a !== root.app.id);
             }
@@ -117,9 +138,10 @@ PageBase {
             last: true
             text: qsTr("Hidden")
             subtext: root.hiddenByRegex ? qsTr("Matched by a regex in hiddenApps — edit the config file to change") : qsTr("Hide from the launcher")
-            enabled: !root.hiddenByRegex
+            enabled: !!root.app && !root.hiddenByRegex
             checked: root.app && Strings.testRegexList(GlobalConfig.launcher.hiddenApps, root.app.id)
             onToggled: {
+                if (!root.app) return;
                 const apps = GlobalConfig.launcher.hiddenApps;
                 GlobalConfig.launcher.hiddenApps = checked ? [...apps, root.app.id] : apps.filter(a => a !== root.app.id);
             }

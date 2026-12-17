@@ -74,11 +74,11 @@ case "$action" in
             exit 1
         fi
 
-        dolphin "$browse_path" >/dev/null 2>&1 &
+        python3 "$HOME/.config/quickshell/caelestia/utils/default_apps.py" launch 'File manager' -- "$browse_path" >/dev/null 2>&1 &
         printf 'Opened phone storage: %s\n' "$browse_path"
         ;;
     install-sshfs)
-        exec kitty --title 'Install KDE Connect file support' -e bash -lc \
+        exec python3 "$HOME/.config/quickshell/caelestia/utils/default_apps.py" launch Terminal -- bash -lc \
             "echo 'KDE Connect file browsing needs the sshfs package.'; echo; sudo pacman -S --needed sshfs; code=\$?; echo; if [ \$code -eq 0 ]; then echo 'SSHFS installed. Return to Connected devices and press Browse again.'; else echo \"Installation exited with code \$code.\"; fi; echo 'Press Enter to close.'; read -r"
         ;;
     *)

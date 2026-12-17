@@ -15,8 +15,10 @@ install_arch_packages() {
         polkit-gnome gnome-keyring ddcutil brightnessctl swappy grim slurp
         wl-clipboard cliphist fuzzel gammastep geoclue kitty thunar pavucontrol
         playerctl udiskie inotify-tools trash-cli kdeconnect sshfs libnotify fish
+        python python-pillow python-numpy tesseract tesseract-data-eng tesseract-data-tur
+        yt-dlp nodejs ffmpeg xdg-utils xdg-user-dirs glib2 file pacman-contrib gtk3 procps-ng
     )
-    optional=(avahi nmap openbsd-netcat usbutils hwdata zenity)
+    optional=(avahi nmap openbsd-netcat usbutils hwdata zenity android-tools scrcpy)
     aur=(quickshell-git caelestia-cli ttf-material-symbols-variable-git ttf-cascadia-code-nerd)
 
     log "Arch/CachyOS paketleri kuruluyor"
@@ -52,24 +54,30 @@ apt_available() {
 }
 
 install_debian_packages() {
-    local -a wanted available
+    local -a wanted available=()
     wanted=(
         git curl rsync jq ripgrep ca-certificates xz-utils
         network-manager bluez blueman pipewire wireplumber policykit-1-gnome
         gnome-keyring libnotify-bin brightnessctl ddcutil lm-sensors swappy
         grim slurp wl-clipboard fuzzel gammastep geoclue-2.0 kitty thunar
         pavucontrol playerctl udiskie inotify-tools trash-cli kdeconnect sshfs
-        avahi-daemon nmap netcat-openbsd usbutils hwdata zenity fish
+        avahi-daemon avahi-utils nmap netcat-openbsd usbutils hwdata zenity fish adb scrcpy
     )
     if [[ ${PROFILE:-full} == minimal ]]; then
-        wanted=(git curl rsync jq ripgrep ca-certificates xz-utils network-manager pipewire wireplumber libnotify-bin)
+        wanted=(git curl rsync jq ripgrep ca-certificates xz-utils network-manager pipewire wireplumber libnotify-bin wl-clipboard)
     fi
+    wanted+=(python3 python3-pil python3-numpy tesseract-ocr tesseract-ocr-eng tesseract-ocr-tur
+             cliphist yt-dlp nodejs ffmpeg xdg-utils xdg-user-dirs libglib2.0-bin file libgtk-3-bin procps)
+    run_root apt-get update
     local package
     for package in "${wanted[@]}"; do
-        apt_available "$package" && available+=("$package")
+        if apt_available "$package"; then
+            available+=("$package")
+        else
+            warn "Paket depoda bulunamadı: $package"
+        fi
     done
     log "Debian/Ubuntu/Mint entegrasyon paketleri kuruluyor"
-    run_root apt-get update
     ((${#available[@]})) && run_root apt-get install -y "${available[@]}"
 }
 

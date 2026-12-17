@@ -25,6 +25,9 @@ Item {
     readonly property Item current: (content.item as Content)?.current ?? null
     readonly property bool isDetached: detachedMode.length > 0
 
+    readonly property bool networkPinned: hasCurrent && (currentName === "wirelesspassword"
+        || (currentName === "network" && !!Nmcli.pendingConnection))
+
     property alias currentName: popoutState.currentName
     property alias hasCurrent: popoutState.hasCurrent
     property real currentCenter
@@ -66,22 +69,10 @@ Item {
 
     focus: hasCurrent
     Keys.onEscapePressed: {
-        // Forward escape to password popout if active, otherwise close
-        if (currentName === "wirelesspassword" && content.item) {
-            const passwordPopout = (content.item as Content)?.children.find(c => c.name === "wirelesspassword");
-            if (passwordPopout && passwordPopout.item) {
-                passwordPopout.item.closeDialog();
-                return;
-            }
-        }
-        close();
-    }
-
-    Keys.onPressed: event => {
-        // Don't intercept keys when password popout is active - let it handle them
-        if (currentName === "wirelesspassword") {
-            event.accepted = false;
-        }
+        if (currentName === "wirelesspassword")
+            currentName = "network";
+        else
+            close();
     }
 
     PopoutState {

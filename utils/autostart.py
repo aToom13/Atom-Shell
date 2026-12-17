@@ -40,11 +40,10 @@ def write(path, parser):
     section = parser["Desktop Entry"]
     if section.get("Terminal", "false").lower() == "true":
         # systemd's desktop generator does not implement Terminal=true.
-        if not shutil.which("kitty"):
-            raise ValueError("Kitty is required for terminal startup commands")
         section["X-AtomShell-Command"] = section["Exec"]
         section["X-AtomShell-Terminal"] = "true"
-        section["Exec"] = "/usr/bin/kitty -e " + section["Exec"]
+        helper = str(Path(__file__).resolve().with_name("default_apps.py")).replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
+        section["Exec"] = f'python3 "{helper}" launch Terminal -- ' + section["Exec"]
         section["Terminal"] = "false"
     DIRECTORY.mkdir(parents=True, exist_ok=True)
     text = io.StringIO()
@@ -119,7 +118,7 @@ def save(identifier, name, command, options_json=None):
     write(path, parser)
 
 
-def installed_app(identifier):
+def installed_app_path(identifier):
     entry_path(identifier)
     data_dirs = [Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))]
     data_dirs += [Path(p) for p in os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":") if p]
@@ -132,8 +131,12 @@ def installed_app(identifier):
             section = parser["Desktop Entry"]
             if section.get("Type") != "Application" or not section.get("Exec"):
                 raise ValueError("This application has no startup command")
-            return parser
+            return path
     raise ValueError("Installed application not found")
+
+
+def installed_app(identifier):
+    return read(installed_app_path(identifier))
 
 
 def add_app(identifier):

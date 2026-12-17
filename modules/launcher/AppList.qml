@@ -19,6 +19,7 @@ StyledListView {
 
     required property SearchBar search
     required property ScreenState screenState
+    required property LinkActions linkActions
 
     property string displayText
     property string openFolderId
@@ -41,7 +42,7 @@ StyledListView {
     }
 
     property Process shortcutListProcess: Process {
-        command: ["python3", `${Paths.home}/.config/quickshell/caelestia/utils/builtin_shortcuts.py`, "list"]
+        command: ["python3", Quickshell.shellPath("utils/builtin_shortcuts.py"), "list"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try { root.shortcutBindings = JSON.parse(text); }
@@ -51,7 +52,7 @@ StyledListView {
     }
 
     property Process customShortcutListProcess: Process {
-        command: [`${Paths.home}/.config/hypr/scripts/manage-shortcut.sh`, "list"]
+        command: [`${Paths.configHome}/hypr/scripts/manage-shortcut.sh`, "list"]
         stdout: StdioCollector {
             onStreamFinished: root.customShortcuts = text.trim().split("\n").filter(line => line).map(line => {
                 const fields = line.split("\t");
@@ -69,6 +70,8 @@ StyledListView {
     }
 
     function stateForText(text: string): string {
+        if (linkActions.urlFor(text))
+            return "links";
         const prefix = GlobalConfig.launcher.actionPrefix;
         if (text.startsWith(prefix)) {
             for (const action of ["calc", "scheme", "variant", "shortcuts"])
@@ -83,6 +86,8 @@ StyledListView {
 
     function resultsForText(text: string): var {
         switch (stateForText(text)) {
+        case "links":
+            return delegate === actionItem ? linkActions.rows(text) : [];
         case "actions":
             return Actions.query(text);
         case "calc":
@@ -208,6 +213,13 @@ StyledListView {
             }
         },
         State {
+            name: "links"
+
+            PropertyChanges {
+                root.delegate: actionItem
+            }
+        },
+        State {
             name: "shortcuts"
 
             PropertyChanges {
@@ -237,63 +249,82 @@ StyledListView {
         }
     ]
 
-    transitions: Transition {
-        SequentialAnimation {
-            ParallelAnimation {
-                Anim {
+    transitions: [
+        Transition {
+            from: "links"
+            reversible: true
+
+            SequentialAnimation {
+                PropertyAction {
                     target: root
-                    property: "opacity"
-                    from: 1
-                    to: 0
-                    duration: Tokens.anim.durations.small
-                    easing: Tokens.anim.standardAccel
+                    property: "delegate"
+                    value: null
                 }
-                Anim {
+                ScriptAction { script: root.displayText = root.search.text }
+                PropertyAction {
                     target: root
-                    property: "scale"
-                    from: 1
-                    to: 0.9
-                    duration: Tokens.anim.durations.small
-                    easing: Tokens.anim.standardAccel
+                    property: "delegate"
                 }
             }
-            PropertyAction {
-                target: root
-                property: "delegate"
-                value: null
-            }
-            ScriptAction {
-                script: root.displayText = root.search.text
-            }
-            PropertyAction {
-                target: root
-                property: "delegate"
-            }
-            ParallelAnimation {
-                Anim {
-                    target: root
-                    property: "opacity"
-                    from: 0
-                    to: 1
-                    duration: Tokens.anim.durations.small
-                    easing: Tokens.anim.standardDecel
+        },
+        Transition {
+            SequentialAnimation {
+                ParallelAnimation {
+                    Anim {
+                        target: root
+                        property: "opacity"
+                        from: 1
+                        to: 0
+                        duration: Tokens.anim.durations.small
+                        easing: Tokens.anim.standardAccel
+                    }
+                    Anim {
+                        target: root
+                        property: "scale"
+                        from: 1
+                        to: 0.9
+                        duration: Tokens.anim.durations.small
+                        easing: Tokens.anim.standardAccel
+                    }
                 }
-                Anim {
+                PropertyAction {
                     target: root
-                    property: "scale"
-                    from: 0.9
-                    to: 1
-                    duration: Tokens.anim.durations.small
-                    easing: Tokens.anim.standardDecel
+                    property: "delegate"
+                    value: null
                 }
-            }
-            PropertyAction {
-                targets: [root.add, root.remove]
-                property: "enabled"
-                value: true
+                ScriptAction {
+                    script: root.displayText = root.search.text
+                }
+                PropertyAction {
+                    target: root
+                    property: "delegate"
+                }
+                ParallelAnimation {
+                    Anim {
+                        target: root
+                        property: "opacity"
+                        from: 0
+                        to: 1
+                        duration: Tokens.anim.durations.small
+                        easing: Tokens.anim.standardDecel
+                    }
+                    Anim {
+                        target: root
+                        property: "scale"
+                        from: 0.9
+                        to: 1
+                        duration: Tokens.anim.durations.small
+                        easing: Tokens.anim.standardDecel
+                    }
+                }
+                PropertyAction {
+                    targets: [root.add, root.remove]
+                    property: "enabled"
+                    value: true
+                }
             }
         }
-    }
+    ]
 
     StyledScrollBar.vertical: StyledScrollBar {
         flickable: root

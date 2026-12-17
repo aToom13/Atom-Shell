@@ -11,15 +11,19 @@ Item {
     property int lastPageIdx
     property int animOff
     property Item currentItem
+    property int loadRevision
 
     function loadPage(idx: int): void {
+        const revision = ++loadRevision;
         if (currentItem)
             currentItem.destroy();
+        currentItem = null;
 
         const comp = PageCompRegistry.pageComps[idx] ?? PageCompRegistry.placeholderComp;
         if (idx === PageRegistry.shortcutsPageIndex) {
             currentItem = comp.createObject(container, { nState });
-            currentItem.anchors.fill = container;
+            if (currentItem)
+                currentItem.anchors.fill = container;
             return;
         }
         const incubator = comp.incubateObject(container, {
@@ -27,6 +31,12 @@ Item {
         });
 
         const attach = () => {
+            if (!incubator.object)
+                return;
+            if (revision !== root.loadRevision || idx !== root.nState.currentPageIdx) {
+                incubator.object.destroy();
+                return;
+            }
             incubator.object.anchors.fill = container;
             currentItem = incubator.object;
         };

@@ -20,6 +20,7 @@ PageBase {
     property string query
     property string sourceFilter: "all"
     property bool checking
+    property bool archSelected: true
     readonly property bool updating: UpdateRunner.running
     property bool snapAvailable
     property string lastChecked: qsTr("Not checked yet")
@@ -68,7 +69,7 @@ PageBase {
             name: item.name,
             current: item.current,
             next: item.next,
-            selected: previous.has(item.id) ? previous.get(item.id) : true
+            selected: source === "repo" || source === "aur" ? archSelected : previous.get(item.id) ?? true
         }));
         updates = [...updates.filter(item => item.source !== source), ...merged];
     }
@@ -93,6 +94,7 @@ PageBase {
     }
 
     function setSelected(source: string, id: string, selected: bool): void {
+        if (source === "repo" || source === "aur") archSelected = selected;
         updates = updates.map(item => ({
             source: item.source,
             id: item.id,
@@ -106,6 +108,7 @@ PageBase {
     function selectVisible(selected: bool): void {
         const keys = new Set(visibleUpdates.map(item => `${item.source}\u0000${item.id}`));
         const includesArch = visibleUpdates.some(item => item.source === "repo" || item.source === "aur");
+        if (includesArch) archSelected = selected;
         updates = updates.map(item => ({
             source: item.source,
             id: item.id,
@@ -144,7 +147,7 @@ PageBase {
 
     property Process repoProcess: Process {
         id: repoProc
-        command: ["checkupdates"]
+        command: ["sh", "-c", "command -v pacman >/dev/null || exit 0; exec checkupdates"]
         stdout: StdioCollector { onStreamFinished: root.replaceSource("repo", root.parseArch(text, "repo")) }
         stderr: StdioCollector { id: repoError }
         onExited: code => { if (code !== 0 && code !== 2) root.checkFailed(qsTr("Official"), repoError.text); root.finishOne(); }
@@ -152,10 +155,10 @@ PageBase {
 
     property Process aurProcess: Process {
         id: aurProc
-        command: ["paru", "-Qua"]
+        command: ["sh", "-c", "for tool in paru yay; do if command -v \"$tool\" >/dev/null; then exec \"$tool\" -Qua; fi; done"]
         stdout: StdioCollector { onStreamFinished: root.replaceSource("aur", root.parseArch(text, "aur")) }
         stderr: StdioCollector { id: aurError }
-        onExited: code => { if (code !== 0) root.checkFailed("AUR", aurError.text); root.finishOne(); }
+        onExited: code => { if (code !== 0 && !(code === 1 && !aurError.text.trim())) root.checkFailed("AUR", aurError.text); root.finishOne(); }
     }
 
     property Process flatpakProcess: Process {
@@ -181,7 +184,18 @@ PageBase {
 
     property Connections runnerConnection: Connections {
         target: UpdateRunner
-        function onRunningChanged(): void { if (!UpdateRunner.running) root.refresh(); }
+        function onRunningChanged(): void {
+            response.clear();
+            if (UpdateRunner.running && root.flickable)
+                root.flickable.contentY = 0;
+            else if (!UpdateRunner.running)
+                root.refresh();
+        }
+        function onSecretInputChanged(): void {
+            response.clear();
+            if (UpdateRunner.secretInput && root.updating)
+                response.forceActiveFocus();
+        }
     }
 
     ColumnLayout {
@@ -210,14 +224,65 @@ PageBase {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 0
-                    StyledText { text: root.checking ? qsTr("Checking for updates…") : root.checkError ? qsTr("Some update checks failed") : root.updates.length ? qsTr("%1 updates available").arg(root.updates.length) : qsTr("System is up to date"); font: Tokens.font.title.medium }
+                    StyledText { text: root.checking ? qsTr("Checking for updates…") : root.checkError ? qsTr("Some update checks failed") : root.updates.length ? qsTr("%1 updates available").arg(root.updates.length) : qsTr("No updates found in checked sources"); font: Tokens.font.title.medium }
                     StyledText { text: qsTr("%1 selected • Last checked: %2").arg(root.selectedUpdates.length).arg(root.lastChecked); color: Colours.palette.m3outline; font: Tokens.font.body.small }
                 }
                 IconButton { icon: "refresh"; type: IconButton.Text; disabled: root.checking || root.updating; onClicked: root.refresh() }
+                IconTextButton {
+                    icon: root.updating ? "stop" : "system_update_alt"
+                    text: root.updating ? qsTr("Stop") : qsTr("Update selected (%1)").arg(root.selectedUpdates.length)
+                    type: root.updating ? IconTextButton.Tonal : ButtonBase.Filled
+                    disabled: UpdateRunner.stopping || (!root.updating && (root.selectedUpdates.length === 0 || root.checking))
+                    onClicked: root.updating ? UpdateRunner.stop() : root.updateSelected()
+                }
             }
         }
 
         StyledText { Layout.fillWidth: true; visible: root.checkError !== ""; text: root.checkError; color: Colours.palette.m3error; font: Tokens.font.body.small; wrapMode: Text.WordWrap }
+
+        SectionHeader {
+            Layout.topMargin: Tokens.spacing.medium
+            visible: root.updating || UpdateRunner.output !== ""
+            text: root.updating ? qsTr("Updating…") : UpdateRunner.result === 0 ? qsTr("Updates completed") : qsTr("Update stopped (code %1)").arg(UpdateRunner.result)
+        }
+        ScrollView {
+            id: updateLog
+            property SettingsScroll scrollHandler: SettingsScroll { view: updateLog.contentItem as Flickable }
+            Layout.fillWidth: true
+            Layout.preferredHeight: 260
+            visible: root.updating || UpdateRunner.output !== ""
+            clip: true
+            TextArea {
+                id: transactionOutput
+                text: UpdateRunner.output
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextEdit.WrapAnywhere
+                color: Colours.palette.m3onSurface
+                font.family: "monospace"
+                font.pointSize: Tokens.font.label.small.pointSize
+                background: Rectangle { color: Colours.palette.m3surfaceContainerHigh; radius: Tokens.rounding.small }
+                Accessible.name: qsTr("Package transaction output")
+                onTextChanged: cursorPosition = length
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: root.updating
+            enabled: !UpdateRunner.stopping
+            StyledTextField {
+                id: response
+                Layout.fillWidth: true
+                echoMode: UpdateRunner.secretInput ? TextInput.Password : TextInput.Normal
+                placeholderText: UpdateRunner.secretInput ? qsTr("Password") : qsTr("Answer the package manager prompt")
+                onAccepted: { UpdateRunner.respond(text); clear(); }
+            }
+            IconTextButton {
+                text: qsTr("Send")
+                icon: "send"
+                onClicked: { UpdateRunner.respond(response.text); response.clear(); }
+            }
+        }
 
         StyledTextField {
             Layout.fillWidth: true
@@ -225,6 +290,9 @@ PageBase {
             placeholderText: qsTr("Search packages")
             leadingIcon: "search"
             trailingIcon: text ? "close" : ""
+            trailingIconClickable: true
+            onTrailingIconClicked: clear()
+            Keys.onEscapePressed: clear()
             onTextChanged: root.query = text
         }
 
@@ -250,6 +318,7 @@ PageBase {
 
         VerticalFadeListView {
             id: updatesList
+            SettingsScroll { view: updatesList }
 
             Layout.fillWidth: true
             Layout.topMargin: Tokens.spacing.large
@@ -306,61 +375,14 @@ PageBase {
             font: Tokens.font.body.medium
         }
 
-        IconTextButton {
-            Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: Tokens.spacing.large
-            icon: "system_update_alt"
-            text: qsTr("Update selected (%1)").arg(root.selectedUpdates.length)
-            type: ButtonBase.Filled
-            disabled: root.selectedUpdates.length === 0 || root.updating || root.checking
-            onClicked: root.updateSelected()
-        }
-
         StyledText {
             Layout.fillWidth: true
             Layout.topMargin: Tokens.spacing.medium
-            text: qsTr("Arch and AUR packages update together to keep the system consistent. Package details, confirmations and password prompts appear below.")
+            text: qsTr("Checks Arch, AUR, Flatpak and Snap when available. Arch and AUR packages update together. Package prompts appear above.")
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
             color: Colours.palette.m3outline
             font: Tokens.font.body.small
-        }
-
-        SectionHeader { visible: root.updating || UpdateRunner.output !== ""; text: root.updating ? qsTr("Updating…") : UpdateRunner.result === 0 ? qsTr("Updates completed") : qsTr("Update stopped (code %1)").arg(UpdateRunner.result) }
-        ScrollView {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 300
-            visible: root.updating || UpdateRunner.output !== ""
-            clip: true
-            TextArea {
-                id: transactionOutput
-                text: UpdateRunner.output
-                readOnly: true
-                selectByMouse: true
-                wrapMode: TextEdit.WrapAnywhere
-                color: Colours.palette.m3onSurface
-                font.family: "monospace"
-                font.pointSize: Tokens.font.label.small.pointSize
-                background: Rectangle { color: Colours.palette.m3surfaceContainerHigh; radius: Tokens.rounding.small }
-                Accessible.name: qsTr("Package transaction output")
-                onTextChanged: cursorPosition = length
-            }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            visible: root.updating
-            StyledTextField {
-                id: response
-                Layout.fillWidth: true
-                echoMode: UpdateRunner.secretInput ? TextInput.Password : TextInput.Normal
-                placeholderText: UpdateRunner.secretInput ? qsTr("Password") : qsTr("Answer the package manager prompt")
-                onAccepted: { UpdateRunner.respond(text); clear(); }
-            }
-            IconTextButton {
-                text: qsTr("Send")
-                icon: "send"
-                onClicked: { UpdateRunner.respond(response.text); response.clear(); }
-            }
         }
     }
 

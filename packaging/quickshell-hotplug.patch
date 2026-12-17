@@ -1,0 +1,17 @@
+diff --git a/src/window/proxywindow.cpp b/src/window/proxywindow.cpp
+index bc0181c..640f068 100644
+--- a/src/window/proxywindow.cpp
++++ b/src/window/proxywindow.cpp
+@@ -175,7 +175,11 @@ void ProxyWindowBase::createWindow() {
+ 
+ void ProxyWindowBase::deleteWindow(bool keepItemOwnership) {
+ 	if (this->window != nullptr) emit this->windowDestroyed();
+-	if (auto* window = this->disownWindow(keepItemOwnership)) window->deleteLater();
++	if (auto* window = this->disownWindow(keepItemOwnership)) {
++		// Layer-shell close can arrive before screen removal. Let the screen's
++		// delegates and their effect sources release the scene before deleting it.
++		QMetaObject::invokeMethod(window, &QObject::deleteLater, Qt::QueuedConnection);
++	}
+ }
+ 
+ ProxiedWindow* ProxyWindowBase::disownWindow(bool keepItemOwnership) {

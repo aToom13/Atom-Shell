@@ -17,10 +17,12 @@ PageBase {
 
     property string hyprPlugins: qsTr("Loading…")
     property string hyprPmStatus: qsTr("Loading…")
+    property bool hyprPmAvailable: false
     property list<var> repositories: []
     property list<var> managedPlugins: []
     property list<var> loadedPlugins: []
-    property bool refreshing
+    readonly property bool busy: managing || changingPlugin || pluginSettingsAction.running
+        || liveProc.running || pmProc.running || compatibilityProc.running || pluginSettingsProc.running
     property bool changingPlugin
     property bool actionRequested
     property string requestedPlugin
@@ -39,7 +41,7 @@ PageBase {
     property string dynamicMode: "tilt"
     property real dynamicThreshold: 2
     property bool dynamicShake
-    readonly property bool runtimeReady: headersReady && cacheWritable
+    readonly property bool runtimeReady: hyprPmAvailable && headersReady && cacheWritable
     readonly property bool hasDynamicCursors: managedPlugins.some(plugin => plugin.name === "dynamic-cursors")
     readonly property list<MenuItem> dynamicModeItems: [
         MenuItem { text: qsTr("Tilt") },
@@ -103,20 +105,15 @@ PageBase {
     }
 
     function refresh(): void {
-        refreshing = true;
+        if (busy) return;
         liveProc.running = pmProc.running = compatibilityProc.running = pluginSettingsProc.running = true;
     }
 
     function setDynamicSetting(key: string, value: var): void {
-        if (pluginSettingsAction.running)
+        if (busy)
             return;
-        pluginSettingsAction.command = [`${Paths.home}/.config/hypr/scripts/manage-plugin-settings.sh`, "set", key, String(value)];
+        pluginSettingsAction.command = [`${Paths.configHome}/hypr/scripts/manage-plugin-settings.sh`, "set", key, String(value)];
         pluginSettingsAction.running = true;
-    }
-
-    function finishOne(): void {
-        if (!liveProc.running && !pmProc.running && !compatibilityProc.running)
-            refreshing = false;
     }
 
     function appendManagement(line: string): void {
@@ -128,7 +125,11 @@ PageBase {
     }
 
     function runManagement(title: string, command: list<string>): void {
-        if (managing || changingPlugin)
+        if (!hyprPmAvailable) {
+            Toaster.toast(qsTr("Plugin operation failed"), qsTr("HyprPM is not installed"), "error");
+            return;
+        }
+        if (busy)
             return;
         managementTitle = title;
         managementLog = qsTr("Starting…");
@@ -138,16 +139,16 @@ PageBase {
     }
 
     function openPluginUpdater(): void {
-        runManagement(qsTr("Repairing plugin runtime"), [`${Paths.home}/.config/hypr/scripts/manage-hyprpm.sh`, "repair"]);
+        runManagement(qsTr("Repairing plugin runtime"), [`${Paths.configHome}/hypr/scripts/manage-hyprpm.sh`, "repair"]);
     }
 
     function enableWithRepair(name: string): void {
-        const safeName = name.replace(/'/g, "'\\''");
-        runManagement(qsTr("Repairing and enabling %1").arg(name), ["sh", "-c", `${Paths.home}/.config/hypr/scripts/manage-hyprpm.sh repair && hyprpm enable '${safeName}' && hyprpm reload`]);
+        runManagement(qsTr("Repairing and enabling %1").arg(name), ["sh", "-c",
+            '"$1" repair && hyprpm enable "$2" && hyprpm reload', "sh", `${Paths.configHome}/hypr/scripts/manage-hyprpm.sh`, name]);
     }
 
     function setPlugin(name: string, enabled: bool): void {
-        if (changingPlugin)
+        if (busy)
             return;
         if (enabled && !runtimeReady) {
             enableWithRepair(name);
@@ -159,10 +160,9 @@ PageBase {
         requestedPlugin = name;
         requestedEnabled = enabled;
         const action = enabled ? "enable" : "disable";
-        const safeName = name.replace(/'/g, "'\\''");
-        pluginAction.command = ["sh", "-c", root.headersReady ?
-            `hyprpm ${action} '${safeName}' && hyprpm reload` :
-            `hyprpm ${action} '${safeName}'`];
+        pluginAction.command = root.headersReady
+            ? ["sh", "-c", 'hyprpm "$1" "$2" && hyprpm reload', "sh", action, name]
+            : ["hyprpm", action, name];
         pluginAction.running = true;
     }
 
@@ -182,15 +182,16 @@ PageBase {
             return;
         const name = pendingRemoval;
         pendingRemoval = "";
-        runManagement(qsTr("Removing %1").arg(name), ["sh", "-c", `hyprpm remove '${name.replace(/'/g, "'\\''")}' && hyprpm reload`]);
+        runManagement(qsTr("Removing %1").arg(name), ["sh", "-c", 'hyprpm remove "$1" && hyprpm reload', "sh", name]);
     }
 
     function rebuildRepository(name: string): void {
-        runManagement(qsTr("Rebuilding %1").arg(name), ["sh", "-c", `${Paths.home}/.config/hypr/scripts/manage-hyprpm.sh rebuild '${name.replace(/'/g, "'\\''")}' && hyprpm reload`]);
+        runManagement(qsTr("Rebuilding %1").arg(name), ["sh", "-c",
+            '"$1" rebuild "$2" && hyprpm reload', "sh", `${Paths.configHome}/hypr/scripts/manage-hyprpm.sh`, name]);
     }
 
     function loadEnabledPlugins(): void {
-        if (changingPlugin)
+        if (busy)
             return;
         if (!runtimeReady) {
             openPluginUpdater();
@@ -218,27 +219,27 @@ PageBase {
         stderr: StdioCollector {
             onStreamFinished: if (text.trim()) root.hyprPlugins = root.clean(text)
         }
-        onExited: root.finishOne()
     }
 
     property Process pmProcess: Process {
         id: pmProc
-        command: ["hyprpm", "list"]
+        command: ["sh", "-c", "if command -v hyprpm >/dev/null; then printf '__AVAILABLE__\\n'; LC_ALL=C hyprpm list; else printf 'HyprPM is not installed\\n'; fi"]
         stdout: StdioCollector {
             onStreamFinished: {
-                root.hyprPmStatus = root.clean(text) || qsTr("No managed plugins");
-                root.parseHyprPm(text);
+                root.hyprPmAvailable = text.startsWith("__AVAILABLE__\n");
+                const output = root.hyprPmAvailable ? text.slice("__AVAILABLE__\n".length) : "";
+                root.hyprPmStatus = root.hyprPmAvailable ? root.clean(output) || qsTr("No managed plugins") : qsTr("HyprPM is not installed");
+                root.parseHyprPm(output);
             }
         }
         stderr: StdioCollector {
             onStreamFinished: if (text.trim()) root.hyprPmStatus = root.clean(text)
         }
-        onExited: root.finishOne()
     }
 
     property Process compatibilityProcess: Process {
         id: compatibilityProc
-        command: [`${Paths.home}/.config/hypr/scripts/manage-hyprpm.sh`, "status"]
+        command: [`${Paths.configHome}/hypr/scripts/manage-hyprpm.sh`, "status"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const values = {};
@@ -255,7 +256,6 @@ PageBase {
                 root.compatibilityStatus = !root.cacheWritable ? qsTr("HyprPM cache is owned by root and is not writable") : root.headersReady ? qsTr("Plugin headers match the running Hyprland") : qsTr("Headers are outdated for this Hyprland version")
             }
         }
-        onExited: root.finishOne()
     }
 
     property Process managementProcess: Process {
@@ -272,12 +272,13 @@ PageBase {
 
     property Process pluginSettingsProcess: Process {
         id: pluginSettingsProc
-        command: [`${Paths.home}/.config/hypr/scripts/manage-plugin-settings.sh`, "list"]
+        command: [`${Paths.configHome}/hypr/scripts/manage-plugin-settings.sh`, "list"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const values = text.trim().split("\t");
                 root.dynamicMode = values[0] || "tilt";
-                root.dynamicThreshold = Number(values[1] || 2);
+                const threshold = Number(values[1]);
+                root.dynamicThreshold = threshold >= 1 && threshold <= 20 ? threshold : 2;
                 root.dynamicShake = values[2] === "true";
             }
         }
@@ -322,8 +323,7 @@ PageBase {
             repeat: true
             interval: 5000
             onTriggered: {
-                if (!root.refreshing && !root.changingPlugin)
-                    root.refresh();
+                root.refresh();
             }
         }
 
@@ -345,14 +345,14 @@ PageBase {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 0
-                    StyledText { Layout.fillWidth: true; text: root.runtimeReady ? qsTr("Plugin runtime is ready") : qsTr("Plugin runtime needs repair"); font: Tokens.font.body.medium }
-                    StyledText { Layout.fillWidth: true; text: root.compatibilityStatus; color: Colours.palette.m3outline; font: Tokens.font.label.small; wrapMode: Text.WordWrap }
+                    StyledText { Layout.fillWidth: true; text: !root.hyprPmAvailable ? qsTr("HyprPM is not installed") : root.runtimeReady ? qsTr("Plugin runtime is ready") : qsTr("Plugin runtime needs repair"); font: Tokens.font.body.medium }
+                    StyledText { Layout.fillWidth: true; text: root.hyprPmAvailable ? root.compatibilityStatus : qsTr("Plugin management requires HyprPM for your Hyprland version"); color: Colours.palette.m3outline; font: Tokens.font.label.small; wrapMode: Text.WordWrap }
                 }
                 IconTextButton {
                     icon: root.managing ? "sync" : root.runtimeReady ? "system_update_alt" : "build"
                     text: root.managing ? qsTr("Working…") : root.runtimeReady ? qsTr("Rebuild all") : qsTr("Repair & load")
                     type: ButtonBase.Filled
-                    disabled: root.managing || root.changingPlugin
+                    disabled: !root.hyprPmAvailable || root.busy
                     onClicked: root.openPluginUpdater()
                 }
             }
@@ -426,7 +426,7 @@ PageBase {
                 text: modelData.name
                 subtext: qsTr("%1 • repository: %2").arg(modelData.author).arg(modelData.repo)
                 checked: modelData.enabled
-                enabled: !root.changingPlugin
+                enabled: !root.busy
                 onToggled: root.setPlugin(modelData.name, checked)
             }
         }
@@ -456,7 +456,7 @@ PageBase {
                         StyledText { text: modelData.name; font: Tokens.font.body.small }
                         StyledText { text: qsTr("Maintained by %1").arg(modelData.author); color: Colours.palette.m3outline; font: Tokens.font.label.small }
                     }
-                    IconButton { icon: "build"; type: IconButton.Text; disabled: root.managing; onClicked: root.rebuildRepository(modelData.name) }
+                    IconButton { icon: "build"; type: IconButton.Text; disabled: root.busy; onClicked: root.rebuildRepository(modelData.name) }
                     IconButton { icon: "delete"; type: IconButton.Text; onClicked: root.removeRepository(modelData.name) }
                 }
             }
@@ -477,7 +477,7 @@ PageBase {
                 MaterialIcon { text: "warning"; color: Colours.palette.m3error; fontStyle: Tokens.font.icon.medium }
                 StyledText { Layout.fillWidth: true; text: qsTr("Remove %1 and all of its plugins?").arg(root.pendingRemoval); wrapMode: Text.WordWrap; font: Tokens.font.body.small }
                 TextButton { text: qsTr("Cancel"); type: TextButton.Text; onClicked: root.pendingRemoval = "" }
-                IconTextButton { icon: "delete"; text: qsTr("Remove"); type: ButtonBase.Filled; onClicked: root.confirmRemoveRepository() }
+                IconTextButton { icon: "delete"; text: qsTr("Remove"); type: ButtonBase.Filled; disabled: root.busy; onClicked: root.confirmRemoveRepository() }
             }
         }
 
@@ -501,13 +501,14 @@ PageBase {
                     supportingText: qsTr("HyprPM plugin repository")
                     onAccepted: root.addRepository(text)
                 }
-                IconTextButton { icon: "add"; text: qsTr("Add"); type: ButtonBase.Filled; disabled: !repositoryUrl.text.trim(); onClicked: root.addRepository(repositoryUrl.text) }
+                IconTextButton { icon: "add"; text: qsTr("Add"); type: ButtonBase.Filled; disabled: !root.hyprPmAvailable || root.busy || !repositoryUrl.text.trim(); onClicked: root.addRepository(repositoryUrl.text) }
             }
         }
 
         SectionHeader { visible: root.hasDynamicCursors; text: qsTr("Dynamic Cursors") }
         SelectRow {
             visible: root.hasDynamicCursors
+            enabled: !root.busy
             first: true
             label: qsTr("Cursor motion")
             subtext: qsTr("Simulation used while the pointer moves")
@@ -517,6 +518,7 @@ PageBase {
         }
         StepperRow {
             visible: root.hasDynamicCursors
+            enabled: !root.busy
             label: qsTr("Shape threshold")
             subtext: qsTr("Lower is smoother but updates the hardware cursor more often")
             value: root.dynamicThreshold
@@ -527,6 +529,7 @@ PageBase {
         }
         ToggleRow {
             visible: root.hasDynamicCursors
+            enabled: !root.busy
             last: true
             text: qsTr("Shake to find")
             subtext: qsTr("Magnify the pointer when it is shaken")
@@ -548,7 +551,7 @@ PageBase {
                 icon: "edit_note"
                 text: qsTr("Advanced settings")
                 type: ButtonBase.Filled
-                onClicked: Quickshell.execDetached(["sh", "-c", `"${Quickshell.env("EDITOR") || "codium"}" "${Paths.config}/hypr-user.lua"`])
+                onClicked: Quickshell.execDetached(["python3", Quickshell.shellPath("utils/default_apps.py"), "launch", "Text files", "--", `${Paths.config}/hypr-user.lua`])
             }
         }
 
@@ -558,7 +561,7 @@ PageBase {
             icon: "edit_note"
             text: qsTr("Edit plugin settings")
             subtext: qsTr("Open the Lua configuration used by Hyprland")
-            onClicked: Quickshell.execDetached(["sh", "-c", `"${Quickshell.env("EDITOR") || "codium"}" "${Paths.config}/hypr-user.lua"`])
+            onClicked: Quickshell.execDetached(["python3", Quickshell.shellPath("utils/default_apps.py"), "launch", "Text files", "--", `${Paths.config}/hypr-user.lua`])
         }
         NavRow {
             last: true
@@ -581,21 +584,21 @@ PageBase {
                 icon: "refresh"
                 text: qsTr("Refresh")
                 type: IconTextButton.Tonal
-                disabled: root.refreshing || root.managing
+                disabled: root.busy
                 onClicked: root.refresh()
             }
             IconTextButton {
                 icon: "play_arrow"
                 text: root.runtimeReady ? qsTr("Load enabled") : qsTr("Repair & load")
                 type: IconTextButton.Tonal
-                disabled: root.changingPlugin || root.managing
+                disabled: !root.hyprPmAvailable || root.busy
                 onClicked: root.runtimeReady ? root.loadEnabledPlugins() : root.openPluginUpdater()
             }
             IconTextButton {
                 icon: "extension"
                 text: qsTr("Update plugins")
                 type: ButtonBase.Filled
-                disabled: root.managing || root.changingPlugin
+                disabled: !root.hyprPmAvailable || root.busy
                 onClicked: root.openPluginUpdater()
             }
         }

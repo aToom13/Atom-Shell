@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-DIRECTORY = Path.home() / ".config/caelestia"
+DIRECTORY = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "caelestia"
 MODIFIERS = {"SUPER", "CTRL", "ALT", "SHIFT"}
 
 

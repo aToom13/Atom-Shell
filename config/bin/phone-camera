@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+control="$HOME/.local/bin/phone-control"
+status="$("$control" webcam status 2>/dev/null || true)"
+if ! grep -q '"active": true' <<<"$status"; then
+    if ! "$control" webcam start --camera front >/dev/null 2>&1; then
+        notify-send -a "Telefon" "Kamera başlatılamadı" "Telefon bağlantısını ve kamera iznini kontrol edin."
+        exit 1
+    fi
+    trap '"$control" webcam stop --keep-device >/dev/null 2>&1 || true' EXIT
+fi
+
+# scrcpy's v4l2 sink needs a moment before the first frames arrive.
+sleep 1.2
+guvcview -d /dev/video10 -c read

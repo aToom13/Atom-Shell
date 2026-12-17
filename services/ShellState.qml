@@ -8,24 +8,19 @@ import qs.services
 
 Singleton {
     property ShellRoot shellRoot
+    property Variants drawers
 
     function anySidebarOpen(): bool {
-        return states.instances.some(s => s.sidebar);
+        return drawers?.instances.some(drawer => drawer.screenState.sidebar) ?? false;
     }
 
     function forScreen(screen: ShellScreen): ScreenState {
-        for (const s of states.instances)
-            if (s.modelData === screen)
-                return s;
-        return null;
+        return drawers?.instances.find(drawer => drawer.modelData === screen)?.screenState ?? null;
     }
 
     function forActive(): ScreenState {
         const mon = Hypr.focusedMonitor;
-        for (const s of states.instances)
-            if (Hypr.monitorFor(s.modelData) === mon)
-                return s;
-        return null;
+        return drawers?.instances.find(drawer => Hypr.monitorFor(drawer.modelData) === mon)?.screenState ?? null;
     }
 
     function componentsFor(screen: ShellScreen): Components {
@@ -41,14 +36,6 @@ Singleton {
             if (Hypr.monitorFor(c.modelData) === mon)
                 return c;
         return null;
-    }
-
-    Variants {
-        id: states
-
-        model: Screens.screens
-
-        ScreenState {}
     }
 
     Variants {

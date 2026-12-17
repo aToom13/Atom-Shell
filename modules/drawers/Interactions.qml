@@ -72,22 +72,39 @@ CustomMouseArea {
                 root.panels.osd.hovered = false;
             }
 
-            if (!dashboardShortcutActive)
+            if (!dashboardShortcutActive && !panels.dashboard.workSelected)
                 screenState.dashboard = false;
 
             if (!utilitiesShortcutActive)
                 screenState.utilities = false;
 
-            if (!popouts.currentName.startsWith("traymenu") || ((popouts.current as StackView)?.depth ?? 0) <= 1) {
+            if (!popouts.networkPinned && (!popouts.currentName.startsWith("traymenu") || ((popouts.current as StackView)?.depth ?? 0) <= 1)) {
                 popouts.hasCurrent = false;
                 bar.closeTray();
             }
 
-            if (Config.bar.showOnHover)
+            if (Config.bar.showOnHover && !popouts.networkPinned)
                 bar.isHovered = false;
 
             if (Config.sidebar.showOnHover)
                 screenState.sidebar = false;
+        }
+    }
+
+    Connections {
+        target: root.popouts
+
+        function onNetworkPinnedChanged(): void {
+            if (root.popouts.networkPinned)
+                return;
+            // A failed saved connection can immediately open a password prompt.
+            Qt.callLater(() => {
+                if (!root.containsMouse && !root.popouts.networkPinned && root.popouts.currentName === "network") {
+                    root.popouts.hasCurrent = false;
+                    if (Config.bar.showOnHover)
+                        root.bar.isHovered = false;
+                }
+            });
         }
     }
 
@@ -216,7 +233,7 @@ CustomMouseArea {
         const showDashboard = Config.dashboard.showOnHover && inTopPanel(panels.dashboard, x, y);
 
         // Always update visibility based on hover if not in shortcut mode
-        if (!dashboardShortcutActive) {
+        if (!dashboardShortcutActive && !(screenState.dashboard && panels.dashboard.workSelected)) {
             screenState.dashboard = showDashboard;
         } else if (showDashboard) {
             // If hovering over dashboard area while in shortcut mode, transition to hover control
@@ -242,6 +259,10 @@ CustomMouseArea {
             utilitiesShortcutActive = false;
         }
 
+        // A password prompt or pending request survives leaving the bar.
+        if (popouts.networkPinned)
+            return;
+
         // Show popouts on hover
         if (x < bar.implicitWidth) {
             bar.checkPopout(y);
@@ -264,7 +285,7 @@ CustomMouseArea {
                 const inDashboardArea = root.inTopPanel(root.panels.dashboard, root.mouseX, root.mouseY);
                 const inOsdArea = root.inRightPanel(root.panels.osdWrapper, root.mouseX, root.mouseY);
 
-                if (!inDashboardArea) {
+                if (!inDashboardArea && !root.panels.dashboard.workSelected) {
                     root.screenState.dashboard = false;
                 }
                 if (!inOsdArea) {

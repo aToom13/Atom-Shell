@@ -9,7 +9,13 @@ import Caelestia.Services
 Scope {
     id: root
 
-    readonly property list<var> warnLevels: [...GlobalConfig.general.battery.warnLevels].sort((a, b) => a.level - b.level)
+    readonly property list<var> warnLevels: {
+        const levels = [...GlobalConfig.general.battery.warnLevels];
+        const critical = GlobalConfig.general.battery.criticalLevel;
+        if (!levels.some(level => level.level === critical && level.critical))
+            levels.push({ level: critical, critical: true, title: qsTr("Critical battery level"), message: qsTr("Plug in the charger now"), icon: "battery_android_alert" });
+        return levels.sort((a, b) => a.level - b.level);
+    }
     property real lastPercentage: 100
 
     function handleBatteryWarnings(): void {

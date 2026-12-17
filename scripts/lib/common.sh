@@ -73,7 +73,7 @@ new_backup() {
     done
     BACKUP_DIR=$candidate
     export BACKUP_DIR
-    run mkdir -p "$BACKUP_DIR"
+    run mkdir -p -m 700 "$BACKUP_DIR"
 }
 
 backup_item() {

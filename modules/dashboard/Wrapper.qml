@@ -12,6 +12,8 @@ Item {
     id: root
 
     required property ScreenState screenState
+    readonly property bool workSelected: content.item?.workSelected ?? false
+    readonly property int workTabIndex: content.item?.dashboardTabs.findIndex(tab => tab.key === "work") ?? -1
     readonly property FileDialog facePicker: FileDialog {
         title: qsTr("Select a profile picture")
         filterLabel: qsTr("Image files")

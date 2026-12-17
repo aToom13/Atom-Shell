@@ -20,8 +20,8 @@ Singleton {
 
     property bool connectPending: false
     property bool disconnectPending: false
-    readonly property bool connecting: connectProc.running || connectPending
-    readonly property bool disconnecting: disconnectProc.running || disconnectPending
+    readonly property bool connecting: connectProc.running || connectPending || status.state === "connecting"
+    readonly property bool disconnecting: disconnectProc.running || disconnectPending || status.state === "disconnecting"
 
     // Internal id of the currently selected provider (persisted). Only one
     // provider can be selected at a time; empty means none. Keyed by id rather
@@ -37,6 +37,7 @@ Singleton {
 
     // Tracks an in-flight provider switch (by id) that must wait for disconnect.
     property string pendingSwitchProvider: ""
+    property var pendingProviderUpdate: null
 
     // To track whether connect/disconnect procs actually ran
     property bool connectExited
@@ -88,7 +89,7 @@ Singleton {
     readonly property string interfaceName: active.interface
     readonly property var currentConfig: active
 
-    readonly property var adapters: [wireguardAdapter, warpAdapter, netbirdAdapter, tailscaleAdapter]
+    readonly property var adapters: [wireguardAdapter, warpAdapter, netbirdAdapter, tailscaleAdapter, protonAdapter]
 
     // Live list of configured providers as QtObjects, one entry per provider
     // with a stable index. Kept in sync with the config below and consumed by
@@ -190,11 +191,25 @@ Singleton {
         writeProviders(current);
     }
 
+    function ensureInstalledProton(): void {
+        const providers = GlobalConfig.utilities.vpn.provider;
+        if (!providers.some(provider => (typeof provider === "object" ? provider.name : provider) === "proton"))
+            root.addProvider({ name: "proton", displayName: "Proton VPN", interface: "proton0" });
+    }
+
     // Update an existing provider (by index), preserving its internal id so the
     // selection sticks even when the name changes.
     function updateProvider(index: int, data: var): void {
         const current = GlobalConfig.utilities.vpn.provider;
+        if (index < 0 || index >= current.length || connecting || disconnecting)
+            return;
         const id = root.providerIdAt(index) || root.generateId();
+        if (id === selectedProvider && connected) {
+            pendingProviderUpdate = { index, data };
+            pendingSwitchProvider = id;
+            root.disconnect();
+            return;
+        }
         const result = [];
         for (let i = 0; i < current.length; i++)
             result.push(i === index ? buildProviderObject(id, data) : current[i]);
@@ -204,6 +219,8 @@ Singleton {
     // Delete a provider by index. ensureSelection() re-homes the selection to
     // the first remaining provider if the deleted one was selected.
     function deleteProvider(index: int): void {
+        if (connecting || disconnecting)
+            return;
         const current = GlobalConfig.utilities.vpn.provider;
         const result = [];
         for (let i = 0; i < current.length; i++)
@@ -216,7 +233,7 @@ Singleton {
     // connected, disconnect first, switch, then reconnect.
     function setActiveProvider(index: int): void {
         const id = root.providerIdAt(index);
-        if (id.length === 0)
+        if (id.length === 0 || id === root.selectedProvider || root.connecting || root.disconnecting)
             return;
         if (root.connected) {
             root.pendingSwitchProvider = id;
@@ -224,6 +241,23 @@ Singleton {
         } else {
             applySelectedProvider(id);
         }
+    }
+
+    function openProton(): void {
+        Quickshell.execDetached(["protonvpn-app"]);
+    }
+
+    function connectProvider(index: int): void {
+        if (GlobalConfig.utilities.vpn.provider[index]?.name === "proton") {
+            root.openProton();
+            return;
+        }
+        if (!root.providerIdAt(index) || root.connecting || root.disconnecting)
+            return;
+        const switchingConnection = root.connected && root.providerIdAt(index) !== root.selectedProvider;
+        root.setActiveProvider(index);
+        if (!switchingConnection)
+            root.connect();
     }
 
     function applySelectedProvider(id: string): void {
@@ -243,7 +277,14 @@ Singleton {
     }
 
     function connect(): void {
+        if (root.providerName === "proton") {
+            root.openProton();
+            return;
+        }
+        if (!root.selectedProvider || disconnecting)
+            return;
         if (status.state === "needs-auth" && status.authUrl) {
+            Quickshell.execDetached(["xdg-open", status.authUrl]);
             emitStatusToast(status);
             return;
         }
@@ -254,7 +295,11 @@ Singleton {
     }
 
     function disconnect(): void {
-        if (connected && !connecting) {
+        if (root.providerName === "proton") {
+            root.openProton();
+            return;
+        }
+        if (connected && !connecting && !disconnecting) {
             disconnectPending = true;
             disconnectProc.exec(active.disconnectCmd);
         }
@@ -274,15 +319,35 @@ Singleton {
 
     function reportDisconnectFailure(reason: string): void {
         disconnectPending = false;
+        pendingSwitchProvider = "";
+        pendingProviderUpdate = null;
         connectedChanged(); // Force bindings to reeval (mainly for switches)
         if (GlobalConfig.utilities.toasts.vpnChanged)
             Toaster.toast(qsTr("VPN disconnection failed"), reason, "vpn_key_alert");
     }
 
     function checkStatus(): void {
-        if (root.selectedProvider.length > 0) {
+        if (root.selectedProvider.length > 0 && !statusProc.running) {
+            statusProc.providerId = root.selectedProvider;
+            statusProc.parser = root.active.parse;
+            statusProc.command = root.active.statusCmd;
             statusProc.running = true;
         }
+    }
+
+    function finishProviderSwitch(): void {
+        if (!pendingSwitchProvider || disconnectProc.running || status.state !== "disconnected")
+            return;
+        const id = pendingSwitchProvider;
+        const update = pendingProviderUpdate;
+        pendingSwitchProvider = "";
+        pendingProviderUpdate = null;
+        Qt.callLater(() => {
+            if (update)
+                updateProvider(update.index, update.data);
+            applySelectedProvider(id);
+            root.connect();
+        });
     }
 
     function formatBytes(bytes: var): string {
@@ -443,6 +508,15 @@ Singleton {
         return status;
     }
 
+    function parseProtonStatus(output: string): var {
+        try {
+            const value = JSON.parse(output);
+            if (["connected", "disconnected", "connecting", "disconnecting", "needs-auth", "error"].includes(value.state))
+                return value;
+        } catch (error) {}
+        return { connected: false, state: "error", reason: qsTr("Could not read Proton VPN status"), authUrl: "", server: "" };
+    }
+
     // Generic status for providers without a status command: the tunnel is up
     // if its interface shows up in `ip link show`.
     function parseInterfaceStatus(output: string, iface: string): var {
@@ -495,11 +569,13 @@ Singleton {
         }
 
         status = newStatus;
-        root.connected = newStatus.connected;
+        if (newStatus.state !== "error")
+            root.connected = newStatus.connected;
 
         // A fresh status is authoritative; drop any in-flight connect/disconnect wait.
         root.connectPending = false;
         root.disconnectPending = false;
+        root.finishProviderSwitch();
 
         // Surface a server parsed straight out of the status output; providers
         // with a dedicated server command fill this via refreshStats() instead.
@@ -536,10 +612,8 @@ Singleton {
             Toaster.toast(qsTr("VPN authentication required"), qsTr("%1: %2").arg(displayName).arg(authMsg), "vpn_lock");
             break;
         case "error":
-            if (status.state === "connected" || status.state === "connecting" || status.state === "needs-auth") {
-                const errMsg = statusObj.reason || "Unknown error";
-                Toaster.toast(qsTr("VPN error"), qsTr("%1: %2").arg(displayName).arg(errMsg), "error");
-            }
+            const errMsg = statusObj.reason || "Unknown error";
+            Toaster.toast(qsTr("VPN error"), qsTr("%1: %2").arg(displayName).arg(errMsg), "error");
             break;
         }
     }
@@ -596,14 +670,6 @@ Singleton {
         if (pendingSwitchProvider.length === 0 && GlobalConfig.utilities.vpn.enabled !== connected)
             GlobalConfig.utilities.vpn.enabled = connected;
 
-        if (!connected && pendingSwitchProvider.length > 0) {
-            const id = pendingSwitchProvider;
-            pendingSwitchProvider = "";
-            Qt.callLater(() => {
-                applySelectedProvider(id);
-                root.connect();
-            });
-        }
     }
 
     onStatusChanged: {
@@ -640,8 +706,17 @@ Singleton {
         root.ensureSelection();
         root.syncProviders();
         if (root.selectedProvider.length > 0) {
-            root.autoConnectPending = GlobalConfig.utilities.vpn.enabled;
+            root.autoConnectPending = GlobalConfig.utilities.vpn.enabled && root.providerName !== "proton";
             statusCheckTimer.start();
+        }
+    }
+
+    Process {
+        command: ["sh", "-c", "command -v protonvpn-app >/dev/null 2>&1"]
+        running: true
+        onExited: exitCode => {
+            if (exitCode === 0)
+                root.ensureInstalledProton();
         }
     }
 
@@ -692,6 +767,18 @@ Singleton {
     }
 
     Adapter {
+        id: protonAdapter
+
+        name: "proton"
+        display: "Proton VPN"
+        iface: "proton0"
+        connectCmd: ["protonvpn-app"]
+        disconnectCmd: ["protonvpn-app"]
+        statusCmd: ["python3", Quickshell.shellPath("utils/proton_vpn.py"), "status"]
+        parse: out => root.parseProtonStatus(out)
+    }
+
+    Adapter {
         id: tailscaleAdapter
 
         name: "tailscale"
@@ -720,7 +807,8 @@ Singleton {
     Process {
         id: statusProc
 
-        command: root.active.statusCmd
+        property string providerId
+        property var parser
         // qmllint disable incompatible-type
         environment: ({
                 // qmllint enable incompatible-type
@@ -729,13 +817,15 @@ Singleton {
             })
         stdout: StdioCollector {
             onStreamFinished: {
-                const newStatus = root.active.parse(text);
+                if (statusProc.providerId !== root.selectedProvider)
+                    return;
+                const newStatus = statusProc.parser(text);
                 root.updateStatus(newStatus);
             }
         }
         stderr: StdioCollector {
             onStreamFinished: {
-                if (text.trim().length === 0)
+                if (statusProc.providerId !== root.selectedProvider || text.trim().length === 0)
                     return;
 
                 const daemonDown = text.includes("doesn't appear to be running") || text.includes("failed to connect") || text.includes("daemon is not running") || (text.includes("not running") && root.active.service);
@@ -777,7 +867,7 @@ Singleton {
 
                 if (exitCode !== 0) {
                     console.warn(lc, `Connect command '${command.join(" ")}' failed with exit code`, exitCode);
-                    root.reportConnectFailure(qsTr("Could not connect to %1").arg(root.active.displayName));
+                    root.reportConnectFailure(root.status.reason || qsTr("Could not connect to %1").arg(root.active.displayName));
                     return;
                 }
 
@@ -786,6 +876,10 @@ Singleton {
         }
         stdout: SplitParser {
             onRead: data => {
+                if (root.providerName === "proton") {
+                    root.updateStatus(root.parseProtonStatus(data));
+                    return;
+                }
                 const authUrl = root.extractAuthUrl(data);
                 if (authUrl) {
                     root.updateStatus(root.createAuthStatus(authUrl));
@@ -836,9 +930,23 @@ Singleton {
             }
         }
 
-        onExited: { // qmllint disable signal-handler-parameters
+        onExited: exitCode => { // qmllint disable signal-handler-parameters
             root.disconnectExited = true;
-            statusCheckTimer.start();
+            Qt.callLater(() => {
+                if (exitCode !== 0) {
+                    root.pendingSwitchProvider = "";
+                    root.pendingProviderUpdate = null;
+                    root.reportDisconnectFailure(root.status.reason || qsTr("Could not disconnect from %1").arg(root.active.displayName));
+                }
+                root.finishProviderSwitch();
+                statusCheckTimer.start();
+            });
+        }
+        stdout: SplitParser {
+            onRead: data => {
+                if (root.providerName === "proton")
+                    root.updateStatus(root.parseProtonStatus(data));
+            }
         }
         stderr: StdioCollector {
             onStreamFinished: {
@@ -909,6 +1017,20 @@ Singleton {
         id: statusCheckTimer
 
         interval: 500
+        onTriggered: root.checkStatus()
+    }
+
+    Timer {
+        interval: 5000
+        running: root.providerName === "proton" && !root.connecting && !root.disconnecting
+        repeat: true
+        onTriggered: root.checkStatus()
+    }
+
+    Timer {
+        interval: 1000
+        running: root.connecting || root.disconnecting
+        repeat: true
         onTriggered: root.checkStatus()
     }
 
